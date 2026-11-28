@@ -75,7 +75,6 @@ def test_warp_ring_kernel_float64_tau(cpu_warp, name, exact_dipole):
     torch.testing.assert_close(out[:, 4], ref[:, 4], rtol=0, atol=1e-13)
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="issue #62: ring_warp.py forms the change of tau as a difference of lengths")
 @pytest.mark.parametrize("name,exact_dipole", CASES)
 def test_warp_ring_kernel_float32_tau_is_as_accurate_as_torch(cpu_warp, name, exact_dipole):
     out, torch32, ref = one_turn(name, exact_dipole, torch.float32)
