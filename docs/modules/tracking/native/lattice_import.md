@@ -119,6 +119,11 @@ back to `"none"`. `"srs"` is real CLARA L02/L03/L04's own actual
 setting (confirmed 2026-09-21 directly from their own `.lte` files —
 an earlier assumption that CLARA used `"tw1"` was wrong).
 
+`NONLINEAR` (bends): the native bend always includes the
+[curved-frame field terms](elements.md#curved-frame), elegant's default
+`NONLINEAR=1`. `NONLINEAR=0` is reported as an ignored attribute (an error with
+`strict=True`).
+
 `csr` (`kind="bend"`, default `False`): distinguishes elegant's
 `CSRCSBEND`/`CSRCSBEN` from a plain `CSBEND`/`CSBEN`/`SBEND`/
 `SBEN` (all five otherwise parse identically) -- only a CSR-flagged

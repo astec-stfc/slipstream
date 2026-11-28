@@ -15,7 +15,7 @@ Represents selected frozen-energy ring coordinates as float32 high/low pairs for
 ### `Model and numerical conventions`
 
 Scope: the `exact_dipole` integrator of `elements.track_element` --
-straight drifts, exact sector dipoles, K1/K2 kicks, linear (`EDGE_ORDER=1`)
+straight drifts, exact sector dipoles, K1/K2 kicks (with their curved-frame terms in a bend), linear (`EDGE_ORDER=1`)
 edges with optional `HGAP`/`FINT`. No misalignments, no tensor
 strengths, no `tau` (frozen-energy tracking never reads it). Transcribed
 from `elements.py` operation for operation; `tests/test_ring_nonlinear.py`

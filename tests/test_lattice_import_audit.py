@@ -52,6 +52,16 @@ def test_strict_import_rejects_ignored_physics_and_unresolved_tokens(tmp_path, d
         parse_elegant_lattice(path, 'R', strict=True)
 
 
+def test_bend_nonlinear_flag_is_imported_and_only_zero_is_reported(tmp_path):
+    path = lattice(tmp_path, 'B: CSBEND, L=1, ANGLE=0.1, K1=0.4, NONLINEAR=1\nR: LINE=(B)\n')
+    with warnings.catch_warnings():
+        warnings.simplefilter('error')
+        assert parse_elegant_lattice(path, 'R', strict=True)[0].k1 == 0.4
+    path = lattice(tmp_path, 'B: CSBEND, L=1, ANGLE=0.1, K1=0.4, NONLINEAR=0\nR: LINE=(B)\n')
+    with pytest.raises(ValueError, match='NONLINEAR'):
+        parse_elegant_lattice(path, 'R', strict=True)
+
+
 def test_missing_root_is_audited_and_strictly_rejected(tmp_path):
     path = lattice(tmp_path, 'D: DRIFT, L=1\n')
     with pytest.raises(ValueError, match='MISSING.*unresolved'):

@@ -36,7 +36,7 @@ _IMPORTED_PARAMS = {
     **dict.fromkeys(_SEXT_TYPES, {"L", "K2"}),
     **dict.fromkeys(_BEND_TYPES, {"L", "ANGLE", "K1", "K2", "E1", "E2", "HGAP", "FINT", "EDGE_ORDER",
                                 "EDGE1_EFFECTS", "EDGE2_EFFECTS", "CSR", "BINS", "SG_HALFWIDTH", "N_SLICES",
-                                "SYNCH_RAD", "ISR"}),
+                                "SYNCH_RAD", "ISR", "NONLINEAR"}),
     **dict.fromkeys(_HKICK_TYPES | _VKICK_TYPES, {"L", "KICK"}),
     **dict.fromkeys(_TDC_TYPES, {"L", "VOLTAGE", "FREQUENCY", "PHASE", "TILT"}),
     **dict.fromkeys(_RF_TYPES, {"L", "VOLT", "PHASE", "FREQ", "CHANGE_P0", "WAKEFILE", "TCOLUMN", "WZCOLUMN",
@@ -210,6 +210,8 @@ def parse_elegant_lattice(
         declared[name] = etype
         issues.pop(name, None)
         ignored = {key: value for key, value in params.items() if key not in _IMPORTED_PARAMS.get(etype, {"L"})}
+        if etype in _BEND_TYPES and _float(params, "NONLINEAR", 1) == 0:
+            ignored["NONLINEAR"] = params["NONLINEAR"]  # the curved-frame field terms are always applied
         reasons = []
         if etype not in _IMPORTED_PARAMS:
             reasons.append("unsupported element replaced by drift" if length else "unsupported zero-length element dropped")

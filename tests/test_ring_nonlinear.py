@@ -2,11 +2,14 @@
 import math
 from dataclasses import replace
 
+import numpy as np
 import pytest
 import torch
+from scipy.integrate import solve_ivp
 
 from slipstream.analysis import nonlinear as nl
-from slipstream.tracking.native.elements import _multipole_kick_increments
+from slipstream.tracking.native import ring_warp, warp_kernels
+from slipstream.tracking.native.elements import _multipole_kick_increments, track_element
 from slipstream.tracking.native.lattice_import import ElementSpec, parse_elegant_lattice
 from slipstream.tracking.native.ring import RingMap
 
@@ -277,3 +280,113 @@ def test_detuning_fit_against_exact_action_rotation():
     torch.testing.assert_close(torch.stack(result), torch.tensor([3., 4., 4., 5.], dtype=torch.float64), rtol=1e-6, atol=1e-6)
     grad = torch.autograd.grad(result[0], r.coefficient)[0]
     torch.testing.assert_close(grad, torch.ones_like(grad), atol=1e-6, rtol=1e-6)
+
+
+# --- combined-function bends: the field has to solve Maxwell's equations in the curved frame (issue 64) ---------------
+CURVED = {
+    "k1": dict(k1=0.8), "k2": dict(k2=20.0), "k1+k2": dict(k1=-1.2, k2=15.0), "k3": dict(k3=300.0),
+    "order 4": dict(multipoles=((4, 5000.0),)), "skew quad": dict(skew_multipoles=((1, 0.7),)),
+    "skew sext": dict(skew_multipoles=((2, 15.0),)),
+}
+
+
+def bend_by_lorentz_force(start, length, angle, k1=0.0, k2=0.0, k3=0.0, multipoles=(), skew_multipoles=()):
+    """Exit ``(x, px, y, py)`` and path length of a hard-edged bend body, independent of the tracker: ``dp/dl = u x b`` in
+    Cartesian coordinates. ``b = grad(phi)`` with ``phi = sum_k phi_k(r) y^k / k!`` from Laplace's equation in cylindrical
+    coordinates, ``phi_{k+2} = -(1/r) d/dr (r dphi_k/dr)``; each ``phi_k`` is a polynomial in ``r`` and ``1/r``, held as
+    ``{power: coefficient}``. The mid-plane field is the input: ``by(r, 0)`` from the normal strengths and ``br(r, 0)``
+    from the skew ones, in ``x = r - rho``."""
+    h = angle / length
+    rho = 1.0 / h
+    phi = {0: {}, 1: {}}
+    normal = [(0, h), (1, k1), (2, k2), (3, k3), *multipoles]
+    for k, terms in ((1, normal), (0, [(n + 1, strength) for n, strength in skew_multipoles])):  # phi_0 integrates br
+        for n, strength in terms:
+            for m in range(n + 1):
+                phi[k][m] = phi[k].get(m, 0.0) + strength / math.factorial(n) * math.comb(n, m) * (-rho) ** (n - m)
+    for k in range(10):
+        phi[k + 2] = {n - 2: -c * n * n for n, c in phi[k].items() if n}
+    x, px, y, py, delta = start
+    p = 1.0 + delta
+
+    def rhs(azimuth, q):
+        X, Y, Z = q[:3]
+        r = math.hypot(X, Z)
+        br = sum(c * n * r ** (n - 1) * Y**k / math.factorial(k) for k, f in phi.items() for n, c in f.items() if n)
+        by = sum(c * r**n * Y ** (k - 1) / math.factorial(k - 1) for k, f in phi.items() if k for n, c in f.items())
+        u = q[3:6] / p
+        dl = r / (u[2] * X / r - u[0] * Z / r)  # path length per unit azimuth
+        return [*(u * dl), *(np.cross(u, [br * X / r, by, br * Z / r]) * dl), dl]
+
+    # at azimuth 0 the (x, y, s) axes are (X, Y, Z); the orbit curves towards -x
+    q0 = [rho + x, y, 0.0, px, py, math.sqrt(p * p - px * px - py * py), 0.0]
+    X, Y, Z, pX, pY, pZ, path = solve_ivp(rhs, (0.0, angle), q0, method="DOP853", rtol=3e-14, atol=1e-16).y[:, -1]
+    radial = pX * math.cos(angle) + pZ * math.sin(angle)
+    return [math.hypot(X, Z) - rho, radial, Y, pY], path
+
+
+@pytest.mark.parametrize("exact_dipole", [True, False])
+@pytest.mark.parametrize("strength", CURVED.values(), ids=CURVED)
+def test_curved_multipole_bend_follows_the_lorentz_force(strength, exact_dipole):
+    length, angle, energy, mc2 = 0.5, 0.4, 150e6, 0.51099895e6  # a tight bend, so that the curvature terms are large
+    start = [0.0056, 0.0008, 0.008, -0.0012, 3e-3]
+    exit_state, path = bend_by_lorentz_force(start, length, angle, **strength)
+    state = torch.tensor([[*start[:4], 0.0, start[4]]], dtype=torch.float64)
+    out = track_element(state, length, angle, strength.get("k1", 0.0), strength.get("k2", 0.0), 0.0, 0.0,
+                        torch.tensor(energy, dtype=torch.float64), torch.tensor(mc2, dtype=torch.float64),
+                        n_kicks=32, integration_order=6, edge1_effects=0, edge2_effects=0, exact_dipole=exact_dipole,
+                        k3=strength.get("k3", 0.0), multipoles=strength.get("multipoles", ()),
+                        skew_multipoles=strength.get("skew_multipoles", ()))[0]
+
+    def beta(delta):
+        p = math.sqrt((energy / mc2) ** 2 - 1) * (1 + delta)
+        return p / math.sqrt(p * p + 1)
+
+    tau = path / beta(start[4]) - length / beta(0.0)
+    # What is left, below 2e-11 here, is the truncation of the field expansion; the straight-magnet field is off by 1e-9 to 1e-5.
+    torch.testing.assert_close(out[:5], torch.tensor([*exit_state, tau], dtype=torch.float64), rtol=0, atol=5e-11)
+
+
+@pytest.mark.parametrize("exact_dipole", [True, False])
+@pytest.mark.parametrize("strength", CURVED.values(), ids=CURVED)
+def test_curved_multipole_bend_is_symplectic(strength, exact_dipole):
+    ring = RingMap([ElementSpec("B", "bend", 1.0, angle=0.2, **strength)], 3e9, device="cpu", dtype=torch.float64,
+                   exact_dipole=exact_dipole)
+    u = torch.tensor([.004, .0003, -.003, .0002, 0., .01], dtype=torch.float64)
+    jac = torch.autograd.functional.jacobian(lambda a: ring.turn(a)[:4], u)[:, :4]
+    J = torch.tensor([[0., 1, 0, 0], [-1., 0, 0, 0], [0., 0, 0, 1], [0., 0, -1., 0]], dtype=torch.float64)
+    torch.testing.assert_close(jac.T @ J @ jac, J, atol=1e-12, rtol=0)
+
+
+def test_curved_bend_strength_gradients_match_finite_difference():
+    ring = RingMap([ElementSpec("B", "bend", 1.0, angle=0.2, k1=0.4, k2=3.0)], 3e9, device="cpu", dtype=torch.float64)
+    state = torch.tensor([.004, .0003, -.006, .0002, 0., .01], dtype=torch.float64)
+    values = torch.tensor([0.4, 3.0], dtype=torch.float64, requires_grad=True)
+
+    def py(v):
+        return ring.with_strengths(k1={"B": v[0]}, k2={"B": v[1]}).turn(state)[3]
+
+    gradient = torch.autograd.grad(py(values), values)[0]
+    step = 1e-5 * torch.eye(2, dtype=torch.float64)
+    difference = torch.stack([(py(values.detach() + e) - py(values.detach() - e)) / 2e-5 for e in step])
+    torch.testing.assert_close(gradient, difference, rtol=1e-7, atol=1e-10)
+
+
+@pytest.mark.parametrize("path,tolerance", [("full", 1e-13), ("hybrid", 1e-9), ("warp", 1e-14)])
+def test_curved_bend_fast_paths_match_torch(path, tolerance, monkeypatch):
+    spec = [ElementSpec("B", "bend", 1.0, angle=0.2, k1=0.8, k2=20.0)]
+    state = torch.tensor([[.004, .0003, -.006, .0002, 0., .01], [-.008, -.0001, .005, -.0003, 0., -.005]],
+                         dtype=torch.float64)
+    ring = RingMap(spec, 3e9, device="cpu", dtype=torch.float64)
+    expected = ring.turn(state)
+    if path == "warp":  # the CUDA ring kernel, on Warp's CPU backend
+        wp = pytest.importorskip("warp")
+        warp_kernels._ensure_init()
+        monkeypatch.setattr(warp_kernels, "_launch_stream", lambda tensor: None)
+        packed = ring_warp.pack(ring.params, torch.device("cpu"), torch.float64)
+        with wp.ScopedDevice("cpu"):
+            out = ring_warp.turn(state, packed, 3e9, ring.mc2_eV)
+    else:
+        out = RingMap(spec, 3e9, device="cpu", double_single=path).track(state, 1, aperture=(1.0, 1.0)).state
+    # the curvature terms move these particles by 2e-5, far above each tolerance
+    torch.testing.assert_close(out[:, :4], expected[:, :4], rtol=0, atol=tolerance)
