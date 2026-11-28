@@ -35,7 +35,7 @@ jobs:
             --index-url https://download.pytorch.org/whl/cpu \
             --extra-index-url https://pypi.org/simple \
             torch
-          python -m pip install -e ".[sdds]" pytest
+          python -m pip install -e ".[sdds,cuda]" pytest  # Warp's CPU backend runs its parity tests
 
       - name: Run physics tests
         run: python -m pytest -m "physics and not slow"
@@ -67,7 +67,7 @@ jobs:
             --index-url https://download.pytorch.org/whl/cpu \
             --extra-index-url https://pypi.org/simple \
             torch
-          python -m pip install -e ".[sdds]" pytest
+          python -m pip install -e ".[sdds,cuda]" pytest  # Warp's CPU backend runs its parity tests
 
       - name: Run tests
         run: python -m pytest

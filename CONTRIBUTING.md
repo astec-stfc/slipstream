@@ -96,6 +96,13 @@ A pull request is merged only when CI is green.
   when the extra is missing.
 - **CPU first.** Every feature must run on CPU. GPU and Warp paths are
   accelerations and must agree with the CPU result within a stated tolerance.
+- **Every path.** One quantity is often computed more than once: eager PyTorch,
+  `torch.compile`, the Warp kernels (`ring_warp.py`, `warp_kernels.py`,
+  `injector_ibs_warp.py`) and the double-single maps (`double_single.py`).
+  When you change a formula, search for its copies. Change or check each one,
+  the Warp paths as well as the PyTorch path, against CPU float64, in float32
+  and float64. Say in the pull request which paths you checked and which you
+  could not run.
 - **Conventions.** Particle states are canonical `(x, px, y, py, tau, delta)`
   with `tau` in metres and energies in eV including rest energy. See the
   [native physics reference](docs/native_reference.md) before touching
@@ -118,6 +125,8 @@ A pull request is merged only when CI is green.
   file to `TIERS` there. Mark tests that take more than a few seconds with
   `@pytest.mark.slow`. While developing, run the fast physics set:
   `python -m pytest -m "physics and not slow"` (about a minute).
+- A Warp kernel can often be tested without a GPU, on Warp's CPU backend: see
+  `tests/test_warp_ring_parity.py`. CI installs `warp-lang` for this.
 - Tests that need CUDA must skip cleanly without it, as in
   `tests/test_collective_gradients.py`:
   `pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")`.
@@ -189,6 +198,7 @@ Copy this into the pull request description.
 - [ ] `python -m pytest` passes locally
 - [ ] `ruff check src tests` passes locally
 - [ ] New or changed behavior has tests (CUDA tests skip without a GPU)
+- [ ] Changed formulas checked on every path (eager, compiled, Warp, double-single); paths not run: 
 - [ ] Docs and docstrings updated (`docs/modules/…` if a module changed)
 - [ ] Units and coordinate conventions stated for new public arguments
 - [ ] No generated results, secrets, caches or agent-local files committed
