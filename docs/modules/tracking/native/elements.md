@@ -133,11 +133,20 @@ Position is unchanged (no path to drift through).
 `length>0`: exact reproduction of elegant's own `corrector_matrix`
 at `B2=0` (every higher-order/edge term in that matrix carries a
 `B2` factor and vanishes identically) -- not a small-angle
-approximation, an exact closed form. `tau` gets the ordinary
-(`h=0`) drift arc-length update; the `O(kick^2)` curvature
-correction to arc length is dropped (real corrector kicks are
-milliradian-scale, and this only feeds RF-phase bookkeeping, never a
-LOCO-tapped BPM reading).
+approximation, an exact closed form.
+
+Path length: in the kicked plane the slope runs from `u0` to `u0 + dv`
+inside the magnet, with `dv = sin(kick) * (1 - delta + delta^2)`, so the
+path excess over `length` is that of the entrance slopes plus
+`length * dv * (u0 / 2 + dv / 6)`, as elegant's second-order corrector
+matrix has it. Without the term in `u0` the map is not symplectic and the
+time of flight is wrong at second order
+([issue 65](https://github.com/astec-stfc/slipstream/issues/65)).
+Against the exact trajectory in a uniform field (CPU float64, `length`
+0.2 m, `kick`, slopes and `delta` of order 1e-3) `tau` agrees to 1e-11 m,
+and the largest element of the six-dimensional symplectic error on the
+reference orbit is `1.5 kick^2`, the same as a zero-length corrector,
+which kicks slopes.
 
 Elegant's own `R`/`C` matrix entries act on **slope** coordinates
 (`x'`, `y'`, its universal TRANSPORT-style matrix-method
