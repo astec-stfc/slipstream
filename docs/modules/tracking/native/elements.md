@@ -138,15 +138,17 @@ dpy += ds h g (1 - h x) y^3 / 6
 ```
 
 and `_curved_frame_terms` builds them for higher and skew orders. They vanish on
-the mid-plane, so the reference orbit and the linear optics do not depend on
-them. A pure dipole field needs none. The Warp ring kernel and the double-single
+the mid-plane, so the reference orbit does not depend on them. All are of second
+or higher order, leaving the linear optics unchanged, except that of a skew
+dipole term (`skew_multipoles` order 0) in a bend, `dpx += ds h Ks y`. A normal
+dipole field needs none. The Warp ring kernel and the double-single
 maps carry the same `K1`/`K2` terms.
 
 `tests/test_ring_nonlinear.py` compares the bend with the Lorentz force
 integrated in Cartesian coordinates through a field obtained separately from
 Laplace's equation (CPU float64, bend radius 1.25 m, 8 mm off axis): agreement
 below 5e-11 in `x`, `px`, `y`, `py` [m, 1] and `tau` [m] for normal orders 1 to 4
-and skew orders 1 and 2, where the straight-magnet field is off by 1e-9 to 1e-5.
+and skew orders 0 to 2, where the straight-magnet field is off by 1e-9 to 1e-4.
 
 ### `_corrector_kick`
 

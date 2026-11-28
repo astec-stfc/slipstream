@@ -285,7 +285,8 @@ def test_detuning_fit_against_exact_action_rotation():
 # --- combined-function bends: the field has to solve Maxwell's equations in the curved frame (issue 64) ---------------
 CURVED = {
     "k1": dict(k1=0.8), "k2": dict(k2=20.0), "k1+k2": dict(k1=-1.2, k2=15.0), "k3": dict(k3=300.0),
-    "order 4": dict(multipoles=((4, 5000.0),)), "skew quad": dict(skew_multipoles=((1, 0.7),)),
+    "order 4": dict(multipoles=((4, 5000.0),)), "skew dipole": dict(skew_multipoles=((0, 0.02),)),
+    "skew quad": dict(skew_multipoles=((1, 0.7),)),
     "skew sext": dict(skew_multipoles=((2, 15.0),)),
 }
 
@@ -343,7 +344,7 @@ def test_curved_multipole_bend_follows_the_lorentz_force(strength, exact_dipole)
         return p / math.sqrt(p * p + 1)
 
     tau = path / beta(start[4]) - length / beta(0.0)
-    # What is left, below 2e-11 here, is the truncation of the field expansion; the straight-magnet field is off by 1e-9 to 1e-5.
+    # What is left, below 2e-11 here, is the truncation of the field expansion; the straight-magnet field is off by 1e-9 to 1e-4.
     torch.testing.assert_close(out[:5], torch.tensor([*exit_state, tau], dtype=torch.float64), rtol=0, atol=5e-11)
 
 
