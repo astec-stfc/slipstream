@@ -36,6 +36,7 @@ class PackedRing(NamedTuple):
     sin_step: torch.Tensor
     cos_half: torch.Tensor
     sin_half: torch.Tensor
+    sine_gap: torch.Tensor
     offset: torch.Tensor
     exact_dipole: torch.Tensor
 
@@ -93,16 +94,18 @@ def pack(params, device: torch.device, dtype: torch.dtype) -> PackedRing | None:
         s = [0.0] * width
         c2 = [1.0] * width
         s2 = [0.0] * width
+        gap = [0.0] * width  # (sin(ds h) - ds h) / h, a difference of nearly equal numbers: formed here in float64
         for i, (df, kf) in enumerate(zip(drift_frac, kick_frac)):
             drift[i] = ds0 * df
             kick[i] = ds0 * kf
             c[i], s[i] = math.cos(ds0 * df * h), math.sin(ds0 * df * h)
             c2[i], s2[i] = math.cos(ds0 * df * h / 2.0), math.sin(ds0 * df * h / 2.0)
+            gap[i] = (s[i] - ds0 * df * h) / h if h else 0.0
         rows.append((
             length, angle, _plain(p.k1), _plain(p.k2), _plain(p.e1), _plain(p.e2),
             _plain(p.dx), _plain(p.dy), _plain(p.tilt), _plain(p.hgap), _plain(p.fint),
             n_kicks, len(drift_frac), p.edge_order, p.edge1_effects, p.edge2_effects,
-            drift, kick, h, 1.0 / h if h else 0.0, c, s, c2, s2,
+            drift, kick, h, 1.0 / h if h else 0.0, c, s, c2, s2, gap,
             p.offset.detach().to(device=device, dtype=dtype), int(bool(p.exact_dipole)),
         ))
 
@@ -120,7 +123,8 @@ def pack(params, device: torch.device, dtype: torch.dtype) -> PackedRing | None:
         torch.tensor([r[21] for r in rows], device=device, dtype=dtype),
         torch.tensor([r[22] for r in rows], device=device, dtype=dtype),
         torch.tensor([r[23] for r in rows], device=device, dtype=dtype),
-        torch.stack([r[24] for r in rows]), col(25, torch.int32),
+        torch.tensor([r[24] for r in rows], device=device, dtype=dtype),
+        torch.stack([r[25] for r in rows]), col(26, torch.int32),
     )
 
 
@@ -141,6 +145,7 @@ if wk._HAVE_WARP:
         h: wk.wp.array(dtype=Any), rho: wk.wp.array(dtype=Any),
         cos_step: wk.wp.array(dtype=Any, ndim=2), sin_step: wk.wp.array(dtype=Any, ndim=2),
         cos_half: wk.wp.array(dtype=Any, ndim=2), sin_half: wk.wp.array(dtype=Any, ndim=2),
+        sine_gap: wk.wp.array(dtype=Any, ndim=2),
         offset: wk.wp.array(dtype=Any, ndim=2), exact_dipole: wk.wp.array(dtype=wk.wp.int32),
         energy: Any, mc2: Any,
     ):
@@ -158,12 +163,17 @@ if wk._HAVE_WARP:
         gamma0 = energy / mc2
         p0 = wk.wp.sqrt(gamma0 * gamma0 - one)
         # Reciprocals keep IEEE divisions (long-latency subroutines) out of the per-stage chain.
-        inv_beta0 = gamma0 / p0
+        u0 = one / p0  # m c / p0
+        inv_beta0 = wk.wp.sqrt(one + u0 * u0)
 
         for e in range(length.shape[0]):
             he = h[e]
             bend = he != zero
-            inv_beta = wk.wp.sqrt(p0 * p0 * (one + delta) * (one + delta) + one) / (p0 * (one + delta))
+            # elements._delay: 1/beta and the slip 1/beta0 - 1/beta, neither a difference of nearly equal numbers
+            opd = one + delta
+            u2 = (u0 / opd) * (u0 / opd)
+            inv_beta = wk.wp.sqrt(one + u2)
+            lag = u2 * delta * (opd + one) / (inv_beta + inv_beta0)
 
             if dx[e] != zero or dy[e] != zero or tilt[e] != zero:
                 x = x - dx[e]
@@ -210,6 +220,7 @@ if wk._HAVE_WARP:
                 px = xp * pz_new
                 py = yp * pz_new
 
+            excess = zero  # path length minus the reference length, summed over the element
             nk = n_kicks[e]
             for kick_index in range(nk):
                 for stage in range(n_stages[e]):
@@ -226,30 +237,34 @@ if wk._HAVE_WARP:
                         px_new = px + dpx
                         pz_new = wk.wp.sqrt((one + delta) * (one + delta) - px_new * px_new - py * py)
                         w_new = (dd - px_new * px_new - py * py) / (pz_new + one)
-                        alpha = ds * he + wk.wp.asin((px * pz_new - px_new * pz) / ((one + delta) * (one + delta) - py * py))
+                        turn = wk.wp.asin((px * pz_new - px_new * pz) / ((one + delta) * (one + delta) - py * py))
+                        alpha = ds * he + turn
                         x = x + x * cm1 + rho[e] * (w_new - w * c + px * ss)
                         y = y + py * rho[e] * alpha
                         px = px_new
-                        arc = (one + delta) * rho[e] * alpha
+                        excess = excess + (ds * delta + (one + delta) * rho[e] * turn)
                     elif bend:
                         c = cos_step[e, stage]
                         ss = sin_step[e, stage]
                         c2 = cos_half[e, stage]
                         s2 = sin_half[e, stage]
-                        pz = wk.wp.sqrt((one + delta) * (one + delta) - px * px - py * py)
+                        pt2 = px * px + py * py
+                        pz = wk.wp.sqrt((one + delta) * (one + delta) - pt2)
                         inv_pz_theta = one / (pz * c - px * ss)
                         factor = (rho[e] + x) * ss * inv_pz_theta
                         g_minus_1 = two * s2 * (px * c2 + pz * s2) * inv_pz_theta
+                        gap = pt2 / (pz + (one + delta)) + pz * two * s2 * s2 + px * ss  # 1 + delta - pz_theta
+                        excess = excess + (x * ss + sine_gap[e, stage] + factor * gap)  # entrance x, as elements
                         x = x + (rho[e] + x) * g_minus_1
                         px = px * c + pz * ss
                         y = y + py * factor
-                        arc = factor * (one + delta)
                     else:
-                        inv_pz = one / wk.wp.sqrt((one + delta) * (one + delta) - px * px - py * py)
+                        pt2 = px * px + py * py
+                        pz = wk.wp.sqrt((one + delta) * (one + delta) - pt2)
+                        inv_pz = one / pz
                         x = x + ds * px * inv_pz
                         y = y + ds * py * inv_pz
-                        arc = ds * (one + delta) * inv_pz
-                    tau = tau + (arc * inv_beta - ds * inv_beta0)
+                        excess = excess + ds * inv_pz * pt2 / (pz + (one + delta))
 
                     if kd != zero:
                         fy = k1[e] * x + (one / two) * k2[e] * (x * x - y * y)
@@ -265,6 +280,8 @@ if wk._HAVE_WARP:
                             six_f = two + two + two
                             px = px + kd * he * y2 * ((k1[e] + k2[e] * x) / two - he * g * y2 / (six_f * (two + two)))
                             py = py + kd * he * g * (one - he * x) * y2 * y / six_f
+
+            tau = tau + (excess * inv_beta - length[e] * lag)
 
             if bend and edge2_effects[e] != 0:
                 hd = he / (one + delta)  # elegant edge curvature scales as h/(1+delta)
@@ -329,7 +346,7 @@ if wk._HAVE_WARP:
         + [wk.wp.array(dtype=wk.wp.int32)] * 5
         + [wk.wp.array(dtype=wk.wp.float32, ndim=2)] * 2
         + [wk.wp.array(dtype=wk.wp.float32)] * 2
-        + [wk.wp.array(dtype=wk.wp.float32, ndim=2)] * 4
+        + [wk.wp.array(dtype=wk.wp.float32, ndim=2)] * 5
         + [wk.wp.array(dtype=wk.wp.float32, ndim=2)]
         + [wk.wp.array(dtype=wk.wp.int32)] + [wk.wp.float32] * 2,
     )
@@ -339,7 +356,7 @@ if wk._HAVE_WARP:
         + [wk.wp.array(dtype=wk.wp.int32)] * 5
         + [wk.wp.array(dtype=wk.wp.float64, ndim=2)] * 2
         + [wk.wp.array(dtype=wk.wp.float64)] * 2
-        + [wk.wp.array(dtype=wk.wp.float64, ndim=2)] * 4
+        + [wk.wp.array(dtype=wk.wp.float64, ndim=2)] * 5
         + [wk.wp.array(dtype=wk.wp.float64, ndim=2)]
         + [wk.wp.array(dtype=wk.wp.int32)] + [wk.wp.float64] * 2,
     )
@@ -360,7 +377,7 @@ def prepare(state: torch.Tensor, packed: PackedRing) -> PreparedTurn:
         packed.e1, packed.e2, packed.dx, packed.dy, packed.tilt, packed.hgap, packed.fint,
         packed.n_kicks, packed.n_stages, packed.edge_order, packed.edge1_effects, packed.edge2_effects,
         packed.drift_ds, packed.kick_ds, packed.h, packed.rho,
-        packed.cos_step, packed.sin_step, packed.cos_half, packed.sin_half, packed.offset,
+        packed.cos_step, packed.sin_step, packed.cos_half, packed.sin_half, packed.sine_gap, packed.offset,
         packed.exact_dipole,
     ))
     return PreparedTurn(flat, arrays)
@@ -386,7 +403,7 @@ def turn(
             packed.e1, packed.e2, packed.dx, packed.dy, packed.tilt, packed.hgap, packed.fint,
             packed.n_kicks, packed.n_stages, packed.edge_order, packed.edge1_effects, packed.edge2_effects,
             packed.drift_ds, packed.kick_ds, packed.h, packed.rho,
-            packed.cos_step, packed.sin_step, packed.cos_half, packed.sin_half, packed.offset,
+            packed.cos_step, packed.sin_step, packed.cos_half, packed.sin_half, packed.sine_gap, packed.offset,
             packed.exact_dipole,
         ))
     else:
