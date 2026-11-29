@@ -274,6 +274,12 @@ if wk._HAVE_WARP:
                         weight = kd * (one + he * x)
                         px = px - weight * fy
                         py = py + weight * fx
+                        if bend:  # the curved-frame terms, as in elements._multipole_kick_increments
+                            g = he * k1[e] - k2[e]
+                            y2 = y * y
+                            six_f = two + two + two
+                            px = px + kd * he * y2 * ((k1[e] + k2[e] * x) / two - he * g * y2 / (six_f * (two + two)))
+                            py = py + kd * he * g * (one - he * x) * y2 * y / six_f
 
             tau = tau + (excess * inv_beta - length[e] * lag)
 

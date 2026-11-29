@@ -14,7 +14,10 @@ Fy + i Fx = sum((Kn + i Ks) * (x + i y)**n / n!)
 Delta px = -ds * Fy; Delta py = ds * Fx
 ```
 
-The existing bend factor `(1 + h*x)` also multiplies these kicks. Tuple
+In a bend these give the mid-plane field. The kicks are multiplied by
+`(1 + h*x)` and gain the
+[curved-frame terms](modules/tracking/native/elements.md#curved-frame) that
+keep the field a Maxwell field and the map symplectic. Tuple
 terms add to `k1`, `k2` and `k3`; avoid specifying the same physical field
 twice. Strengths may be tensors, including tensors requiring gradients.
 The loop runs over multipole orders, while particle operations stay batched.

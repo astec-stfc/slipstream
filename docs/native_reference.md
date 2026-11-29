@@ -50,6 +50,11 @@ dpx = -ds*(1+h*x)*Fy
 dpy =  ds*(1+h*x)*Fx
 ```
 
+In a bend the same kick also carries the terms that make the field satisfy
+Maxwell's equations in the curved frame, which for `k1` and `k2` are of second
+and higher order in `y` (elegant's `NONLINEAR=1`; see
+[elements](modules/tracking/native/elements.md#curved-frame)).
+
 The current implementation also supports normal/skew higher multipoles and
 zero-length integrated multipoles. It uses the factorial-normalized complex
 polynomial convention documented in [multipoles](ring_multipoles.md).

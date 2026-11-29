@@ -142,7 +142,58 @@ def _multipole_kick_increments(
             fy = fy + strength * (-imag if skew else real)
             fx = fx + strength * (real if skew else imag)
     weight = ds * (1.0 + h * x)
-    return -weight * fy, weight * fx
+    dpx, dpy = -weight * fy, weight * fx
+    if h == 0.0:
+        return dpx, dpy
+    # In a curved frame the field above is not a Maxwell field and its kick is not symplectic: add the missing terms.
+    if isinstance(k1, torch.Tensor) or isinstance(k2, torch.Tensor) or k1 != 0.0 or k2 != 0.0:
+        g = h * k1 - k2
+        y2 = y * y
+        dpx = dpx + ds * h * y2 * (0.5 * (k1 + k2 * x) - h * g * y2 / 24)
+        dpy = dpy + ds * h * g * (1.0 - h * x) * y2 * y / 6
+    octupole = ((3, k3),) if isinstance(k3, torch.Tensor) or k3 != 0.0 else ()
+    for terms, skew in ((octupole + tuple(multipoles), False), (skew_multipoles, True)):
+        for order, strength in terms:
+            for plane, i, j, c in _curved_frame_terms(order, skew):
+                term = strength * (ds * c * h ** (i + j - order)) * x**i * y**j
+                if plane == 0:
+                    dpx = dpx + term
+                else:
+                    dpy = dpy + term
+    return dpx, dpy
+
+
+@functools.lru_cache(maxsize=None)
+def _curved_frame_terms(order: int, skew: bool) -> tuple[tuple[int, int, int, float], ...]:
+    """Terms that a multipole of ``order`` gains in a curved frame, per unit strength: ``(plane, i, j, c)`` adds
+    ``ds * c * h**(i+j-order) * x**i * y**j`` to the ``px`` (plane 0) or ``py`` (plane 1) kick. See the module documentation."""
+    # The kick is ds * grad(psi), with (1 + h x) laplacian(psi) = h dpsi/dx (zero curl and divergence of the field). h = 1 here:
+    # the power of h of each term follows from its dimension. psi[i, j] is the coefficient of x**i y**j.
+    base = 1.0 / math.factorial(order)
+    if skew:  # (1 + h x) Bx on the mid-plane
+        psi = {(order, 1): base, (order + 1, 1): base}
+    else:  # -(1 + h x) By on the mid-plane, integrated over x
+        psi = {(order + 1, 0): -base / (order + 1), (order + 2, 0): -base / (order + 2)}
+    for degree in range(2, max(order + 2, 4) + 2):  # the field expansion order of elegant's CSBEND
+        for j in range(2, degree + 1):
+            i = degree - j
+            psi[i, j] = -(
+                (i + 2) * (i + 1) * psi.get((i + 2, j - 2), 0.0) + (i + 1) * (i - 1) * psi.get((i + 1, j - 2), 0.0)
+                + j * (j - 1) * psi.get((i - 1, j), 0.0)
+            ) / (j * (j - 1))
+    kick: dict[tuple[int, int, int], float] = {}
+    for (i, j), a in psi.items():
+        if i:
+            kick[0, i - 1, j] = kick.get((0, i - 1, j), 0.0) + i * a
+        if j:
+            kick[1, i, j - 1] = kick.get((1, i, j - 1), 0.0) + j * a
+    # subtract the straight-magnet field times (1 + h x), which the kick already has: Re/Im of (x + i y)**order / order!
+    for j in range(order + 1):
+        c = (-1.0) ** (j // 2) / (math.factorial(j) * math.factorial(order - j))
+        plane, sign = (1 - j % 2, 1.0) if skew else (j % 2, 1.0 if j % 2 else -1.0)
+        for i in (order - j, order - j + 1):
+            kick[plane, i, j] = kick.get((plane, i, j), 0.0) - sign * c
+    return tuple((*key, c) for key, c in sorted(kick.items()) if abs(c) > 1e-9 * base)
 
 
 def _corrector_kick(

@@ -167,10 +167,13 @@ def _kick(x: DS, px: DS, y: DS, py: DS, k1: float, k2: float, ds: float, h: floa
     if k2 != 0.0:
         fy = fy + (x * x - y * y) * (0.5 * k2)
         fx = fx + x * y * k2
-    weight = (x * h + 1.0) * ds if h != 0.0 else None
-    if weight is None:
+    if h == 0.0:
         return px - fy * ds, py + fx * ds
-    return px - weight * fy, py + weight * fx
+    weight = (x * h + 1.0) * ds
+    g, y2 = h * k1 - k2, y * y  # the curved-frame terms, as in elements._multipole_kick_increments
+    cx = y2 * ((x * k2 + k1) * (0.5 * h) - y2 * (h * h * g / 24))
+    cy = y2 * y * ((1.0 - x * h) * (h * g / 6))
+    return px - weight * fy + cx * ds, py + weight * fx + cy * ds
 
 
 def _edge(x: DS, px: DS, y: DS, py: DS, delta: DS, h: float, e: float, hgap: float, fint: float):
@@ -236,6 +239,9 @@ def _hy_kick(x: DS, px: DS, y: DS, py: DS, k1: float, k2: float, ds: float, h: f
     if h != 0.0:
         fy = fy + h * xh * (k1 * xh + fy)
         fx = fx + h * xh * (k1 * yh + fx)
+        g, y2 = h * k1 - k2, yh * yh  # the curved-frame terms, as in elements._multipole_kick_increments
+        fy = fy - h * y2 * (0.5 * (k1 + k2 * xh) - h * g * y2 / 24)
+        fx = fx + h * g / 6 * (1 - h * xh) * y2 * yh
     if k1 != 0.0:
         return _add_small(px - x * (ds * k1), -ds * fy), _add_small(py + y * (ds * k1), ds * fx)
     return _add_small(px, -ds * fy), _add_small(py, ds * fx)
