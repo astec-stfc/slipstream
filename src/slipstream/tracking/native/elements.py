@@ -228,6 +228,8 @@ def _corrector_kick(
 
     pz_slope = torch.sqrt(1 + xp0 * xp0 + yp0 * yp0)  # 1/cos(entrance angle), for a slope-space arc length
     excess = length * (xp0 * xp0 + yp0 * yp0) / (pz_slope + 1)  # length * pz_slope - length
+    # the slope in the kicked plane runs from u0 to u0 + dv inside the magnet, which adds length * dv * (u0 / 2 + dv / 6)
+    excess = excess + length * dv * (0.5 * (xp0 if plane == "x" else yp0) + dv / 6)
     tau = tau + _delay(excess, length, delta, energy_eV, mc2_eV)
     px, py = _canonical_from_slopes(xp, yp, delta)
     return torch.stack([x, px, y, py, tau, delta], dim=-1)

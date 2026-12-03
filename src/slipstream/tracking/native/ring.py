@@ -85,6 +85,8 @@ class RingMap:
         self._mc2_t = torch.tensor(mc2_eV, dtype=self.dtype, device=self.device)
         if double_single and any(p.dx or p.dy or p.tilt for p in self.params):
             raise NotImplementedError("double_single: misalignments not supported")
+        if double_single and any(p.is_kick and float(p.kick_value) != 0.0 for p in self.params):
+            raise NotImplementedError("double_single: nonzero corrector kicks not supported")
         base = _apply_one_element
         slice_base = functools.partial(ds_slice, hybrid=ds_hybrid)
         self._ds_slice, self._ds_edge = slice_base, ds_edge
