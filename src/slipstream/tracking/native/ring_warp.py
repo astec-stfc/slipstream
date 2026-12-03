@@ -61,7 +61,7 @@ def pack(params, device: torch.device, dtype: torch.dtype) -> PackedRing | None:
     for p in params:
         if (
             isinstance(p.k3, torch.Tensor) or p.k3 != 0 or p.multipoles or p.skew_multipoles or p.integrated_multipoles
-            or p.is_rf or p.is_kick or p.edge_order not in (1, 2) or p.edge1_effects not in (0, 1) or p.edge2_effects not in (0, 1)
+            or p.is_rf or p.is_kick or p.is_tdc or p.edge_order not in (1, 2) or p.edge1_effects not in (0, 1) or p.edge2_effects not in (0, 1)
         ):
             return None
         for strength in (p.k1, p.k2, p.dx, p.dy, p.tilt):

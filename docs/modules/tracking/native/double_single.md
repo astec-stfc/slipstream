@@ -8,7 +8,8 @@ Represents selected frozen-energy ring coordinates as float32 high/low pairs for
 
 ### Limits and conventions
 
-- This path excludes misalignments, corrector kicks, tensor strengths and evolving tau.
+- This path excludes misalignments, corrector kicks, deflecting cavities, tensor strengths and evolving tau. `RingMap` refuses a corrector with a
+  nonzero kick and a deflecting cavity with a nonzero voltage (`NotImplementedError`); both would otherwise be tracked as drifts.
 - IEEE rounding and absence of harmful reassociation/FMA contraction are required.
 - Keep the `|a| >= |b|` precondition adjacent to FastTwoSum.
 
