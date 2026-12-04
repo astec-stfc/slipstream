@@ -9,7 +9,8 @@ Implements selected fixed-lattice one-turn ring transport using a packed Warp ke
 ### Limits and conventions
 
 - This is a CUDA forward-only optimization; tensor-gradient strengths and unsupported physics use PyTorch fallback.
-- Packing returns `None` for unsupported maps, including RF.
+- Packing returns `None` for unsupported maps, including RF, correctors and deflecting cavities (`kind="tdc"`); the torch map runs instead.
+  A deflecting cavity of non-zero length was once packed and tracked as a drift.
 - Field-free elements (drifts, zero-strength multipoles and exact sector bends
   without K1/K2) take one exact step, as `elements.track_element` does; only
   elements with kicks are sliced into `n_kicks` integrator stages.

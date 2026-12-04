@@ -11,10 +11,12 @@ import torch
 
 from slipstream.constants import C_LIGHT
 from slipstream.reconstruction import ScanModel, Screen
+from slipstream.tracking.native import ring_warp
 from slipstream.tracking.native.elements import _tdc_kick
 from slipstream.tracking.native.errors import FiducialReference
 from slipstream.tracking.native.lattice_import import ElementSpec, parse_elegant_lattice
 from slipstream.tracking.native.linac import LinacTracker
+from slipstream.tracking.native.ring import RingMap
 
 ENERGY_EV, MC2 = 150e6, 0.51099895e6
 FREQ_HZ = 2.9985e9
@@ -148,3 +150,70 @@ def test_tdc_voltage_is_a_scannable_variable_of_a_streak_image():
     cols = (torch.arange(24, dtype=F64) - 11.5) * 6e-5
     correlation = [float((image * rows[:, None] * cols[None, :]).sum() / image.sum()) for image in images]
     assert correlation[1] > 0 and abs(correlation[0]) < 0.05 * correlation[1]  # a late particle is kicked to +y; no correlation without the cavity
+
+
+# ------------------------------------------------------------------------------------------------ the ring maps
+# A cavity has to act on every path of RingMap, or the path has to refuse it: the Warp ring kernel and double-single once tracked it as a drift.
+RING_STATE = torch.tensor([[1e-3, 1e-4, 5e-4, -1e-4, 1e-3, 1e-3]], dtype=F64)
+
+
+def _cavity_ring(length, tilt=0.0, voltage=1e6, **kwargs):
+    spec = ElementSpec("TD", "tdc", length, voltage_V=voltage, phase_rad=0.3, frequency_Hz=FREQ_HZ, tilt=tilt)
+    return RingMap([spec], ENERGY_EV, MC2, device="cpu", **kwargs)
+
+
+def _cavity_closed_form(state, length, voltage, phase, tilt):
+    """Exit state of the cavity from the formulas alone, in plain floats: an exact drift of ``length / 2``, the kick and its Panofsky-Wenzel
+    energy change at the new ``tau``, and an exact drift of ``length / 2``. ``tau`` is late-positive: path / beta - length / beta0."""
+    x, px, y, py, tau, delta = state
+
+    def drift(x, y, tau, ell):
+        pz = math.sqrt((1 + delta) ** 2 - px**2 - py**2)
+        p = P0C * (1 + delta)
+        return x + ell * px / pz, y + ell * py / pz, tau + ell * (1 + delta) / pz / (p / math.hypot(p, MC2)) - ell / BETA0
+
+    x, y, tau = drift(x, y, tau, length / 2)
+    arg = phase + OMEGA * tau / C_LIGHT
+    a = voltage / P0C
+    px, py = px + a * math.cos(tilt) * math.sin(arg), py + a * math.sin(tilt) * math.sin(arg)
+    delta -= a * OMEGA / (C_LIGHT * BETA0) * (x * math.cos(tilt) + y * math.sin(tilt)) * math.cos(arg)
+    x, y, tau = drift(x, y, tau, length / 2)
+    return [x, px, y, py, tau, delta]
+
+
+@pytest.mark.parametrize("tilt", [0.0, 0.3])
+@pytest.mark.parametrize("length", [0.0, 0.2])
+def test_ring_map_applies_the_cavity_as_the_closed_form(length, tilt):
+    out = _cavity_ring(length, tilt).turn(RING_STATE)[0]
+    expected = _cavity_closed_form(RING_STATE[0].tolist(), length, 1e6, 0.3, tilt)
+    assert out.tolist() == pytest.approx(expected, abs=1e-14, rel=1e-12)
+    assert abs(out[1] - RING_STATE[0, 1]) > 1e-3  # the kick is not small against the entrance slope: the test sees a missing cavity
+
+
+def test_warp_ring_kernel_does_not_take_a_deflecting_cavity():
+    """``pack`` returned a kernel that tracked a thick cavity as a drift. It returns ``None`` until the kernel has the kick."""
+    for length in (0.0, 0.2):
+        assert ring_warp.pack(_cavity_ring(length).params, torch.device("cpu"), F64) is None
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA hardware required")
+def test_cuda_ring_map_applies_a_thick_cavity():
+    cuda = RingMap([ElementSpec("TD", "tdc", 0.2, voltage_V=1e6, phase_rad=0.3, frequency_Hz=FREQ_HZ)], ENERGY_EV, MC2, device="cuda", dtype=F64)
+    with torch.no_grad():
+        out = cuda.turn(RING_STATE.cuda()).cpu()
+    torch.testing.assert_close(out, _cavity_ring(0.2).turn(RING_STATE), atol=1e-14, rtol=1e-12)
+
+
+@pytest.mark.parametrize("tilt", [0.0, 0.3])
+@pytest.mark.parametrize("length", [0.0, 0.2])
+@pytest.mark.parametrize("mode", ["full", "hybrid"])
+def test_double_single_refuses_a_deflecting_cavity(mode, length, tilt):
+    with pytest.raises(NotImplementedError, match="deflecting cavit"):
+        _cavity_ring(length, tilt, double_single=mode)
+
+
+def test_double_single_takes_a_cavity_without_voltage_as_the_drift_it_is():
+    ring = _cavity_ring(0.2, voltage=0.0, double_single="full")
+    out = ring.track(RING_STATE, 1, aperture=(1.0, 1.0)).state
+    expected = _cavity_closed_form(RING_STATE[0].tolist(), 0.2, 0.0, 0.3, 0.0)
+    assert out[0, [0, 1, 2, 3, 5]].tolist() == pytest.approx([expected[i] for i in (0, 1, 2, 3, 5)], abs=1e-12)

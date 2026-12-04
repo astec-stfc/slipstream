@@ -27,7 +27,7 @@ comparisons at equal slicing).
 `double_single=True`: every coordinate is a float32 `hi + lo`
 pair (`double_single.py`, ~44-bit mantissa) -- float64-grade FMA
 on a consumer GPU. Needs `exact_dipole=True`, no misalignments, no corrector
-with a nonzero kick (`NotImplementedError`),
+with a nonzero kick and no deflecting cavity with a nonzero voltage (`NotImplementedError`),
 Python-float (or 0-d tensor) strengths; no autograd, `tau` not
 tracked. Optics (`analysis.nonlinear.linear_optics`) are then
 computed on `float64_reference()`. `double_single="hybrid"`:
