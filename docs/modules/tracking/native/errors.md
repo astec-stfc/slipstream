@@ -46,6 +46,8 @@ def apply_errors(specs: list[ElementSpec], sampled: list[SampledError]) -> list[
 def resolve_rf_errors(sampled: list[SampledError]) -> dict[str, float]: ...
 class FiducialReference:
     ...
+    def times_for(self, specs: list[ElementSpec]) -> list[float]: ...
+    def refer_phases(self, specs: list[ElementSpec]) -> list[ElementSpec]: ...
 ```
 
 ### `ErrorSpec`
@@ -131,9 +133,7 @@ The nominal reference established by `NativeTracker.fiducialize()`
 a *different*, error-perturbed `NativeTracker(fiducial=...)` so its
 RF phase is measured relative to this frozen reference instead of
 being (re-)derived from the perturbed beam's own timing -- elegant's
-own `t_fiducial`/`phase_fiducial` idea (`phase_reference.c`),
-generalized from "per RF cavity" to this tracker's single lumped RF
-kick.
+own `t_fiducial`/`phase_fiducial` idea (`phase_reference.c`).
 
 `trajectory` is the nominal per-element-instance ``(x,px,y,py,tau,
 delta)` state, index `i` = the state *entering* element `i``
@@ -141,8 +141,36 @@ delta)` state, index `i` = the state *entering* element `i``
 `trajectory[-1]` the ring exit) -- available directly for a
 downstream orbit-error diagnostic (subtract this from a perturbed
 run's own per-element trajectory), not just used internally.
-`t_ref_s` is this pass's own mean arrival time (seconds) -- the
-frozen timing reference.
+`element_t_s` holds, for every RF cavity and TDC, the mean arrival
+time (seconds) at its entrance, keyed by `(NAME, occurrence)` with one
+entry per appearance. Each such element's `phase_rad` is referred to its
+own time (`-2 pi f t`), as elegant refers each cavity to the arrival of
+the beam there, so the bunch centroid of the fiducial pass sees
+`phase_rad` at every cavity.
+
+`t_ref_s` is the mean arrival time at the end of the pass. It refers the
+ring's lumped RF kick, which is applied there, and any cavity or TDC with
+no entry in `element_t_s`. A reference built by hand as
+`FiducialReference(trajectory, t_ref_s)` has no entries and refers
+everything to one time.
+
+Elements are matched by name and occurrence only. A reference therefore
+belongs to the line it was made from, or to slices of that parsed element
+list. A line parsed separately restarts its occurrence numbers, so a
+cavity there that reuses a name takes the stored time of that name, and a
+renamed cavity takes `t_ref_s`; neither is reported. To refer another line
+to one time, pass `FiducialReference(trajectory, t_ref_s)`.
+
+The stored time is that at the element's entrance. In an element with
+length, a bunch moving against the reference shifts slightly between the
+entrance and the kick; this matters only far from the reference momentum
+at low energy.
+
+Checked against closed forms (`tests/test_native_errors.py`) and, once,
+against elegant 2026.3.0 (CPU, float64; p = 5 MeV/c, two thin `RFCA` of
+0.5 MV at 3 GHz, `PHASE` 60 and 45, `CHANGE_P0=0`, 3 m and 2 m drifts,
+`delta` 0.05): final `delta` agrees to 3.5e-8, against 2.7e-2 with one
+time for both cavities.
 
 ## Numerical and implementation notes
 

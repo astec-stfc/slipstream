@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import fnmatch
 import math
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 import torch
 
@@ -125,7 +125,32 @@ def resolve_rf_errors(sampled: list[SampledError]) -> dict[str, float]:
 
 @dataclass
 class FiducialReference:
-    """Nominal trajectory and arrival time established by fiducialization."""
+    """Nominal trajectory and arrival times established by fiducialization.
+
+    ``element_t_s`` holds the mean arrival time [s] at the entrance of every RF cavity and TDC of the fiducialized line, keyed by
+    ``(NAME, occurrence)`` with one entry per appearance. ``t_ref_s`` is the mean arrival time at the end of the line: it refers the
+    lumped ring RF, and any cavity that has no entry in ``element_t_s``."""
 
     trajectory: torch.Tensor
     t_ref_s: float
+    element_t_s: dict[tuple[str, int], list[float]] = field(default_factory=dict)
+
+    def times_for(self, specs: list[ElementSpec]) -> list[float]:
+        """Reference arrival time [s] for each element of ``specs``: the n-th cavity or TDC with a given name and occurrence takes the
+        n-th stored time. One with none, and any other element, takes ``t_ref_s``."""
+        seen: dict[tuple[str, int], int] = {}
+        out = []
+        for s in specs:
+            key = (s.name.upper(), s.occurrence)
+            times = ()
+            n = 0
+            if s.kind in ("rf", "tdc"):
+                n = seen[key] = seen.get(key, -1) + 1
+                times = self.element_t_s.get(key, ())
+            out.append(times[n] if n < len(times) else self.t_ref_s)
+        return out
+
+    def refer_phases(self, specs: list[ElementSpec]) -> list[ElementSpec]:
+        """``specs`` with the phase of every RF cavity and TDC referred to its reference arrival time."""
+        return [replace(s, phase_rad=s.phase_rad - 2.0 * math.pi * s.frequency_Hz * t) if s.kind in ("rf", "tdc") else s
+                for s, t in zip(specs, self.times_for(specs))]

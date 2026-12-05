@@ -49,13 +49,15 @@ other defaults: 8192 particles in float64, Adam at 5e-3 with a cosine schedule, 
 - The lattice comes from LAURA's elegant export of S02, L02, S03, L03, S04, L4H, S05, VBC, S06, L04 and S07 (travelling-wave cavities with body focusing
   and longitudinal and transverse wakes; CSR bends). S02 to L04 is tracked once per step and only the line from the start of S07 to the screen is repeated
   for each scan row.
-- The VBC dipole angle is set to 0.1254 rad, calibrated so that the bunch length after the VBC matches the SIMBA bunch (64.7 um rms) without CSR.
+- The VBC dipole angle is set to 0.1230 rad, calibrated so that the bunch length after the VBC matches the SIMBA bunch (64.7 um rms) without CSR.
+  The committed results predate this value: they were run at 0.1254 rad, when one fiducial arrival time referred every cavity (it is now one per
+  cavity, #74). They have not been rerun.
 - The elegant edge model 3 is mapped to the first-order edge (1); synchrotron radiation and incoherent synchrotron radiation are off.
 - The exported TDC has no voltage and no deflection plane: the examples deflect vertically and set the phase to the zero crossing at the centre of the bunch.
 - The quadrupoles of S06 and S07 keep the lattice values except the scanned ones; nothing is re-matched for this bunch.
 - Cavity sub-kicks are cut from 261 to 360 down to 45 and the CSR kick length in the drifts after the dipoles is 0.05 m (0.01 m as exported) to fit in 8 GB.
   Finer settings were not run in the full fit.
-- The fiducial time, the wake window and the TDC phase are fixed once from the true bunch, as an operator would set them; wake-window overflow is monitored
+- The fiducial times, the wake window and the TDC phase are fixed once from the true bunch, as an operator would set them; wake-window overflow is monitored
   and was zero.
 - The part of the line repeated for each scan row (S07, and SP3 in the longitudinal study) is tracked without CSR; only S02 to L04, which holds the VBC, has
   it. In the longitudinal study this leaves out the CSR of the SP3 dipole: in a test with CSR in that part (4096 particles) it shifted the mean energy by

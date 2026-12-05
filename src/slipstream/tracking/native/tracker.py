@@ -322,6 +322,14 @@ def _step(
     return particles6, energy_eV
 
 
+def _arrive(spec: ElementSpec, p: _ElementParams, state: torch.Tensor, times: dict, refer: bool) -> _ElementParams:
+    """Record when the bunch ``state`` reaches the cavity or TDC ``p``. With ``refer`` (a nominal pass) also refer its phase to that
+    time, so that the elements downstream see the timing a tracker built with the resulting ``fiducial=`` will have."""
+    t = (state[..., 4] / C_LIGHT).mean().item()
+    times.setdefault((spec.name.upper(), spec.occurrence), []).append(t)
+    return p._replace(phase_rad=p.phase_rad - p.omega_rf * t) if refer else p
+
+
 class NativeTracker:
     """Ring transport with configured RF, radiation, wakes, IBS and ramps."""
 
@@ -378,6 +386,8 @@ class NativeTracker:
         self.rf = rf
         self.exact_dipole = exact_dipole
         effective_specs = apply_errors(specs, errors) if errors else specs
+        if fiducial is not None:  # cavities in the line; the lumped RF is referred to t_ref_s below
+            effective_specs = fiducial.refer_phases(effective_specs)
         self._element_params = _build_params(
             effective_specs, n_kicks, n_kicks_bend, params.E0_eV, self.mc2_eV, self.device, dtype,
             integration_order=integration_order, rf_mode=rf, exact_dipole=exact_dipole,
@@ -467,11 +477,14 @@ class NativeTracker:
         trajectory = [particles0]
         state = particles0
         energy_eV = self._energy_eV_t
-        for p in self._element_params:
+        times: dict = {}
+        for spec, p in zip(self.specs, self._element_params):
+            if p.is_rf or p.is_tdc:
+                p = _arrive(spec, p, state, times, refer=self.fiducial is None)
             state, energy_eV = _apply_one_element(state, p, energy_eV, self._mc2_eV_t)
             trajectory.append(state)
         t_ref_s = (state[..., 4] / C_LIGHT).mean().item()
-        return FiducialReference(trajectory=torch.stack(trajectory, dim=0), t_ref_s=t_ref_s)
+        return FiducialReference(trajectory=torch.stack(trajectory, dim=0), t_ref_s=t_ref_s, element_t_s=times)
 
     def track(
         self, particles6: torch.Tensor, n_turns: int, sample_every: int = 1, progress: bool = False,

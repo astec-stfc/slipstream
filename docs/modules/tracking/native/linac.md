@@ -275,10 +275,12 @@ jitter studies), and `fiducialize()` below mirrors
 `NativeTracker.fiducialize()`, generalized to this tracker's own
 `always_change_p0` setting. `fiducial=` (from a different,
 unperturbed sibling `LinacTracker`'s `fiducialize()`) freezes the
-RF phase reference this tracker measures against, generalized from
-"one lumped phase" to **per cavity**: every `kind="rf"` element's
-own `phase_rad` gets an additional `-omega_rf*t_ref_s` term (that
-element's own `omega_rf`) before `_build_params` sees it.
+RF phase reference this tracker measures against, **per cavity**:
+every `kind="rf"` and `"tdc"` element's own `phase_rad` gets an
+additional `-omega_rf*t` term (that element's own `omega_rf`, and its
+own reference arrival time `t`, see
+[`FiducialReference`](errors.md#fiducialreference)) before
+`_build_params` sees it.
 
 Per-bend incoherent radiation is opt-in for the [bounded pure-dipole model](radiation.md). CSR and the supported RF
 focusing branches are optional local element effects.
@@ -366,7 +368,7 @@ per-element parameter list, so the original is unchanged.
 A tensor is moved to the tracker's device and dtype and stored as is, so it keeps its autograd
 history and is read at every `track` call. This is what lets one captured CUDA graph replay a
 scan: write each new value into the static tensor with `copy_` or `fill_`. For `phase_rad` the
-fiducial shift `omega_rf * t_ref_s` is not folded into the tensor (that would be evaluated once,
+fiducial shift `omega_rf * t`, with `t` that element's reference arrival time, is not folded into the tensor (that would be evaluated once,
 at construction); it is kept in `_ElementParams.phase_shift_rad` and subtracted when the cavity
 is applied. An override replaces the value including any sampled error. `_set_reference_energy`
 keeps the build-time reference offset of a magnet whose `k1` or `k2` is a tensor, because
@@ -398,7 +400,11 @@ the bunch on the host. Not exercised: `compile=True` with monitored wakes.
 Establish the nominal reference this tracker's current
 beamline/RF produces, for a different, error-perturbed
 `LinacTracker` to freeze against (pass as its own `fiducial=`)
--- mirrors `NativeTracker.fiducialize()` (
+-- mirrors `NativeTracker.fiducialize()`.
+
+On a tracker without a `fiducial=` of its own, the pass refers each
+cavity and TDC to the bunch's arrival there as it goes, so a tracker of
+the same line built with the result reproduces the pass exactly.
 
 ## Numerical and implementation notes
 
