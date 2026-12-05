@@ -27,7 +27,7 @@ from slipstream.tracking.native.lattice_import import parse_elegant_lattice
 from slipstream.tracking.native.linac import resolve_wakes
 
 SECTIONS = ["S02", "L02", "S03", "L03", "S04", "L4H", "S05", "VBC", "S06", "L04", "S07"]
-VBC_ANGLE_RAD = 0.1254  # reproduces the SIMBA bunch length after the VBC (64.7 um rms) without CSR
+VBC_ANGLE_RAD = 0.1230  # reproduces the SIMBA bunch length after the VBC (64.7 um rms) without CSR
 TDC_TILT_RAD = math.pi / 2  # the LAURA export carries no deflection plane; the examples streak vertically
 TDC_NAME = "CLA-S07-DIA-TDC-01"
 

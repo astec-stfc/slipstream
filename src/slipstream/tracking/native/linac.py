@@ -27,7 +27,7 @@ from .elements import _match_energy_to_centroid, _rebase_reference, reference_of
 from .errors import FiducialReference, SampledError, apply_errors
 from .lattice_import import ElementSpec
 from .radiation import bend_radiation_kick
-from .tracker import _ElementParams, _apply_one_element, _build_params
+from .tracker import _ElementParams, _apply_one_element, _arrive, _build_params
 
 
 def resolve_wakes(specs: list[ElementSpec], base_dir: str | Path = ".") -> list[ElementSpec]:
@@ -366,11 +366,7 @@ class LinacTracker:
 
         effective_specs = apply_errors(specs, errors) if errors else specs
         if fiducial is not None:
-            effective_specs = [
-                replace(s, phase_rad=s.phase_rad - 2.0 * math.pi * s.frequency_Hz * fiducial.t_ref_s)
-                if s.kind in ("rf", "tdc") else s
-                for s in effective_specs
-            ]
+            effective_specs = fiducial.refer_phases(effective_specs)
         self._element_params = _build_params(
             effective_specs, n_kicks, n_kicks_bend, energy_eV, mc2_eV, self.device, dtype,
             integration_order=integration_order, rf_mode="per_element",
@@ -527,9 +523,9 @@ class LinacTracker:
                 if not all(allowed[key](spec) for spec in by_name[name]):
                     raise ValueError(f"{key} does not apply to element {name} ({by_name[name][0].kind})")
         as_value = lambda v: v.to(device=self.device, dtype=self.dtype) if isinstance(v, torch.Tensor) else v  # noqa: E731
-        t_ref_s = self.fiducial.t_ref_s if self.fiducial is not None else 0.0
+        t_ref = self.fiducial.times_for(self.specs) if self.fiducial is not None else [0.0] * len(self.specs)
 
-        def override(p, name):
+        def override(p, name, t_ref_s):
             changes = {}
             for key in ("k1", "k2"):
                 if name in requested.get(key, {}):
@@ -542,14 +538,14 @@ class LinacTracker:
                 changes["phase_rad"] = as_value(requested["phase_rad"][name])
                 changes["phase_shift_rad"] = p.omega_rf * t_ref_s
             if p.csr_substeps:
-                changes["csr_substeps"] = tuple(override(sub, name) for sub in p.csr_substeps)
+                changes["csr_substeps"] = tuple(override(sub, name, t_ref_s) for sub in p.csr_substeps)
             return p._replace(**changes) if changes else p
 
         if len(self.specs) != len(self._element_params):
             raise RuntimeError("element parameters no longer match the lattice specs")
         new = object.__new__(LinacTracker)
         new.__dict__.update(self.__dict__)
-        new._element_params = [override(p, spec.name.upper()) for spec, p in zip(self.specs, self._element_params)]
+        new._element_params = [override(p, spec.name.upper(), t) for spec, p, t in zip(self.specs, self._element_params, t_ref)]
         return new
 
     def with_wake_windows(
@@ -689,11 +685,14 @@ class LinacTracker:
         trajectory = [particles0]
         state = particles0
         energy_eV = self._energy_eV_t
-        for p in self._element_params:
+        times: dict = {}
+        for spec, p in zip(self.specs, self._element_params):
+            if p.is_rf or p.is_tdc:
+                p = _arrive(spec, p, state, times, refer=self.fiducial is None)
             state, energy_eV = self._step_fn(
                 state, p, energy_eV, self._mc2_eV_t, self.always_change_p0, 0.0,
                 self.lsc, False, self.pipe_radius_b_m, self.lsc_radius_factor, self.csr_softening_m,
             )
             trajectory.append(state)
         t_ref_s = (state[..., 4] / C_LIGHT).mean().item()
-        return FiducialReference(trajectory=torch.stack(trajectory, dim=0), t_ref_s=t_ref_s)
+        return FiducialReference(trajectory=torch.stack(trajectory, dim=0), t_ref_s=t_ref_s, element_t_s=times)

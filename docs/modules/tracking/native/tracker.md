@@ -153,9 +153,11 @@ matching elegant's own fiducialization pass -- a real per-cavity
 kick under `rf="per_element"` is still applied, as part of the
 beamline's own transport, not the once-per-turn lumped
 mechanism), recording the state entering every element (index 0 is
-`particles0` itself, index -1 the ring exit) and this pass's own
-mean arrival time (`tau/C_LIGHT`, seconds) as the frozen timing
-reference.
+`particles0` itself, index -1 the ring exit) and the frozen timing
+reference: the mean arrival time (`tau/C_LIGHT`, seconds) at each cavity
+in the line (`rf="per_element"`, and any TDC), to which that element is
+referred as the pass goes, and at the end of the turn for the lumped RF.
+See [`FiducialReference`](errors.md#fiducialreference).
 
 ### `NativeTracker.advance`
 
