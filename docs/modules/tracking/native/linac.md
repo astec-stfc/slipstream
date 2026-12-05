@@ -368,7 +368,7 @@ per-element parameter list, so the original is unchanged.
 A tensor is moved to the tracker's device and dtype and stored as is, so it keeps its autograd
 history and is read at every `track` call. This is what lets one captured CUDA graph replay a
 scan: write each new value into the static tensor with `copy_` or `fill_`. For `phase_rad` the
-fiducial shift `omega_rf * t_ref_s` is not folded into the tensor (that would be evaluated once,
+fiducial shift `omega_rf * t`, with `t` that element's reference arrival time, is not folded into the tensor (that would be evaluated once,
 at construction); it is kept in `_ElementParams.phase_shift_rad` and subtracted when the cavity
 is applied. An override replaces the value including any sampled error. `_set_reference_energy`
 keeps the build-time reference offset of a magnet whose `k1` or `k2` is a tensor, because

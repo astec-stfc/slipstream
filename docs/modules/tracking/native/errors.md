@@ -150,11 +150,21 @@ the beam there, so the bunch centroid of the fiducial pass sees
 
 `t_ref_s` is the mean arrival time at the end of the pass. It refers the
 ring's lumped RF kick, which is applied there, and any cavity or TDC with
-no entry in `element_t_s`: a line that was not fiducialized (a section
-downstream), or a reference built by hand as
-`FiducialReference(trajectory, t_ref_s)`, which refers everything to one
-time. Cavities are matched by name, so a renamed cavity silently takes
-`t_ref_s`.
+no entry in `element_t_s`. A reference built by hand as
+`FiducialReference(trajectory, t_ref_s)` has no entries and refers
+everything to one time.
+
+Elements are matched by name and occurrence only. A reference therefore
+belongs to the line it was made from, or to slices of that parsed element
+list. A line parsed separately restarts its occurrence numbers, so a
+cavity there that reuses a name takes the stored time of that name, and a
+renamed cavity takes `t_ref_s`; neither is reported. To refer another line
+to one time, pass `FiducialReference(trajectory, t_ref_s)`.
+
+The stored time is that at the element's entrance. In an element with
+length, a bunch moving against the reference shifts slightly between the
+entrance and the kick; this matters only far from the reference momentum
+at low energy.
 
 Checked against closed forms (`tests/test_native_errors.py`) and, once,
 against elegant 2026.3.0 (CPU, float64; p = 5 MeV/c, two thin `RFCA` of

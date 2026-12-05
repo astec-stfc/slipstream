@@ -136,14 +136,17 @@ class FiducialReference:
     element_t_s: dict[tuple[str, int], list[float]] = field(default_factory=dict)
 
     def times_for(self, specs: list[ElementSpec]) -> list[float]:
-        """Reference arrival time [s] for each element of ``specs``: the n-th element with a given name and occurrence takes the
-        n-th stored time, and an element with none takes ``t_ref_s``."""
+        """Reference arrival time [s] for each element of ``specs``: the n-th cavity or TDC with a given name and occurrence takes the
+        n-th stored time. One with none, and any other element, takes ``t_ref_s``."""
         seen: dict[tuple[str, int], int] = {}
         out = []
         for s in specs:
             key = (s.name.upper(), s.occurrence)
-            n = seen[key] = seen.get(key, -1) + 1
-            times = self.element_t_s.get(key, ())
+            times = ()
+            n = 0
+            if s.kind in ("rf", "tdc"):
+                n = seen[key] = seen.get(key, -1) + 1
+                times = self.element_t_s.get(key, ())
             out.append(times[n] if n < len(times) else self.t_ref_s)
         return out
 

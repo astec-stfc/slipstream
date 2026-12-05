@@ -224,6 +224,14 @@ def test_every_fiducialized_cavity_shows_the_centroid_its_own_phase(second):
     torch.testing.assert_close(out, fiducial.trajectory[-1], rtol=1e-12, atol=1e-15)  # the fiducial pass is that same run
 
 
+def test_another_element_with_a_cavitys_name_does_not_take_its_time():
+    specs, u = [ElementSpec("C1", "drift", 10.0), *_line()], _centroid()
+    fiducial = _linac(specs).fiducialize(u)
+    out, _ = _linac(specs, fiducial=fiducial).track(u)
+    torch.testing.assert_close(out, fiducial.trajectory[-1], rtol=1e-12, atol=1e-15)
+    assert float(out[0, 5]) == pytest.approx(_delta_after(1.0e5 * (math.sin(math.pi / 3) + math.sin(math.pi / 4))), rel=1e-12)
+
+
 def test_a_scanned_phase_is_referred_to_the_arrival_time_of_its_own_cavity():
     specs, u = _line(), _centroid()
     tracker = _linac(specs, fiducial=_linac(specs).fiducialize(u))
