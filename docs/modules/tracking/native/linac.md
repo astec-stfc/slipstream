@@ -275,10 +275,12 @@ jitter studies), and `fiducialize()` below mirrors
 `NativeTracker.fiducialize()`, generalized to this tracker's own
 `always_change_p0` setting. `fiducial=` (from a different,
 unperturbed sibling `LinacTracker`'s `fiducialize()`) freezes the
-RF phase reference this tracker measures against, generalized from
-"one lumped phase" to **per cavity**: every `kind="rf"` element's
-own `phase_rad` gets an additional `-omega_rf*t_ref_s` term (that
-element's own `omega_rf`) before `_build_params` sees it.
+RF phase reference this tracker measures against, **per cavity**:
+every `kind="rf"` and `"tdc"` element's own `phase_rad` gets an
+additional `-omega_rf*t` term (that element's own `omega_rf`, and its
+own reference arrival time `t`, see
+[`FiducialReference`](errors.md#fiducialreference)) before
+`_build_params` sees it.
 
 Per-bend incoherent radiation is opt-in for the [bounded pure-dipole model](radiation.md). CSR and the supported RF
 focusing branches are optional local element effects.
@@ -398,7 +400,11 @@ the bunch on the host. Not exercised: `compile=True` with monitored wakes.
 Establish the nominal reference this tracker's current
 beamline/RF produces, for a different, error-perturbed
 `LinacTracker` to freeze against (pass as its own `fiducial=`)
--- mirrors `NativeTracker.fiducialize()` (
+-- mirrors `NativeTracker.fiducialize()`.
+
+On a tracker without a `fiducial=` of its own, the pass refers each
+cavity and TDC to the bunch's arrival there as it goes, so a tracker of
+the same line built with the result reproduces the pass exactly.
 
 ## Numerical and implementation notes
 
