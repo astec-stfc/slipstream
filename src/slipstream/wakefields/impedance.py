@@ -32,7 +32,8 @@ class Impedance:
         cls, path: str | Path, freq_col: str = "Freq", re_col: str = "RealZ", im_col: str = "ImagZ",
     ) -> "Impedance":
         """Load Z(f) from a column-per-part ASCII SDDS file -- elegant's own ZLONGIT/ZTRANSVERSE
-        impedance-table input format."""
+        impedance-table input format. Values are returned as stored: for a ZTRANSVERSE table pass
+        ``elegant_convention=True`` to ``TransverseWake.from_impedance``."""
         from ..sdds_io import sdds_object
 
         with sdds_object() as (_sdds, x):

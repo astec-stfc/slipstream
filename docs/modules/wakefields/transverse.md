@@ -8,17 +8,29 @@ Dipole wake voltage is a convolution against charge-weighted transverse offset r
 
 ### Limits and conventions
 
-- Sign validation includes the analytic head-tail model; broader reference-code comparisons remain a separate validation boundary.
+- A positive `W` deflects a trailing particle towards the side the source is on.
+- `from_impedance` takes `Z` in the accelerator convention of the chamber solvers, `W(t) = -j ∫ Z(f) exp(2πjft) df`
+  (resistive wall: `Re Z > 0`, `Im Z > 0`). An elegant `ZTRANSVERSE` table is the plain Fourier transform of the wake,
+  `-j` times that (resistive wall: `Re Z > 0`, `Im Z < 0`): pass `elegant_convention=True` for it. The wrong setting
+  gives a wrong wake without any error.
+- The kick sign and size are tested against closed forms (`tests/test_transverse_wake_sign.py`). They also agree with
+  elegant 2026.3.0 (one-off comparison, not repeated by the tests; CPU, float64): 3 GeV, 1 pC shared by a driver offset
+  1 mm and a witness on axis 0.5, 2 or 7.5 ps behind, x and y. `ZTRANSVERSE` resonator (100 GHz, Q = 2, 1 MΩ/m,
+  `dt` = 20 fs, 2^16 points, `INTERPOLATE=1`, 3 µm probe) agrees within 0.4 %. `TRWAKE` table
+  (`2e16 (t/1 ps) exp(-t/1 ps)` V/C/m, 10 fs steps, `INTERPOLATE=1`) agrees to the six printed digits.
+- A resistive-wall impedance diverges as `1/√f`, and the FFT window then leaves a constant offset in `W` that falls as
+  `1/√(n_points·dt)`. Use a window much longer than the times of interest and check convergence.
 - Convert tau from metres to seconds at the native boundary.
 
 ### `Model and numerical conventions`
 
-Transverse (dipole) short-range wake: same construction as
-`ShortRangeWake` (an impedance -> Gaussian-probe wake potential via FFT,
-`wake_potential_from_impedance`, reused verbatim -- it's unit-agnostic)
-applied to a transverse dipole impedance (Zxdip/Zydip [Ohm/m]) instead of
-the longitudinal one (Zlong [Ohm]), consumed by `kick_at` instead of
-`voltage_at`.
+Transverse (dipole) short-range wake: an impedance -> Gaussian-probe wake
+potential via FFT, applied to a transverse dipole impedance (Zxdip/Zydip
+[Ohm/m]) and consumed by `kick_at`. A transverse impedance has the symmetry
+`Z(-f) = -conj(Z(f))`, not the longitudinal `Z(-f) = conj(Z(f))`, so
+`from_impedance` passes `-jZ` to `wake_potential_from_impedance` (which
+assumes the longitudinal symmetry). An elegant `ZTRANSVERSE` table already is
+`-jZ`.
 
 Physics: a dipole wake kicks a trailing test particle in proportion to the
 source bunch's *charge-weighted mean transverse offset* (dipole moment) at
@@ -40,7 +52,7 @@ Construct `TransverseWake` from impedance, CSV or SDDS, prepare/cache it and eva
 ```python
 class TransverseWake:
     ...
-    def from_impedance(cls, impedance: Impedance, sigma_s_m: float, dt: float=2e-15, n_points: int=1 << 15, trim: tuple[float, float] | None=None) -> 'TransverseWake': ...
+    def from_impedance(cls, impedance: Impedance, sigma_s_m: float, dt: float=2e-15, n_points: int=1 << 15, trim: tuple[float, float] | None=None, elegant_convention: bool=False) -> 'TransverseWake': ...
     def to_csv(self, path: str | Path) -> None: ...
     def from_csv(cls, path: str | Path) -> 'TransverseWake': ...
     def from_sdds_file(cls, path: str | Path, t_column: str='t', w_column: str='W') -> 'TransverseWake': ...
