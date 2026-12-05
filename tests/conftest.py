@@ -25,7 +25,7 @@ TIERS = {
         linac_twiss magnet_fields multilayer_impedance native_bend_radiation native_drift_reference
         native_errors native_fields native_gun photocathode ramp rfcw_wake_scaling ring_ibs_damping ring_nonlinear
         ring_outputs ring_per_kind_kicks ring_phase3 ring_physics ring_ramp sector_bend_ode space_charge_3d tdc
-        wake_windows wakefields_longrange wakefields_shortrange warp_collective_kernels warp_ring_parity
+        transverse_wake_sign wake_windows wakefields_longrange wakefields_shortrange warp_collective_kernels warp_ring_parity
     """,
     "workflow": """
         beamline_study diamond_example fit_structure laser_image_fit laura_injector mls_example native_loco

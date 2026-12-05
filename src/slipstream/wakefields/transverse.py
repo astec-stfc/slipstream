@@ -50,7 +50,18 @@ class TransverseWake:
         dt: float = 2e-15,
         n_points: int = 1 << 15,
         trim: tuple[float, float] | None = None,
+        elegant_convention: bool = False,
     ) -> "TransverseWake":
+        """Wake table of a transverse impedance [Ohm/m] for a Gaussian probe bunch of rms length ``sigma_s_m``. A
+        positive ``W`` deflects a trailing particle towards the side the source is on.
+
+        By default ``Z`` is in the accelerator convention of the chamber solvers (``W(t) = -j int Z(f)
+        exp(2 pi j f t) df``; a resistive wall has ``Re Z > 0`` and ``Im Z > 0``). Set ``elegant_convention=True``
+        for an elegant ``ZTRANSVERSE`` table, where ``Z`` is the plain Fourier transform of the wake (``Re Z > 0``
+        and ``Im Z < 0`` for a resistive wall)."""
+        if not elegant_convention:
+            # Z(-f) = -conj(Z(f)) here, so -jZ has the longitudinal symmetry that the transform below assumes.
+            impedance = Impedance(impedance.freq_Hz, impedance.ImZ_ohm, -impedance.ReZ_ohm)
         t, W = wake_potential_from_impedance(impedance, sigma_s_m, dt=dt, n_points=n_points)
         if trim is not None:
             t, W = trim_wake(t, W, *trim)
