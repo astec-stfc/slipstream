@@ -1,5 +1,9 @@
 # Changes
 
+## Unreleased
+
+- Fix wake tables from impedances: the FFT window no longer wraps the low-frequency part around, which made the default grid badly wrong for a resistive wall; rebuild saved tables (#73, #79).
+
 ## 1.2.0
 
 Several of these fixes change results; compare with 1.1.0 before reusing stored numbers.

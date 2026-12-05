@@ -10,6 +10,13 @@ Constructs a Gaussian-probe wake from impedance via inverse Fourier transformati
 
 - Finite Gaussian probes can produce a small negative-time precursor; it is not automatically an invalid wake.
 - FFT resolution/window and tracking bins are independent numerical choices.
+- `Z` is linear between the table's frequencies and zero outside them. Start the table well below `1/t` for the longest
+  time of interest, and end it above the probe's spectrum (several times `c/(2π sigma_s)`).
+- The part of `Z` below `8/(n_points·dt)` is integrated directly, so the slowly decaying tail of a resistive wall does not
+  wrap around the window. A mode above that frequency that still rings after half the window does wrap around: lengthen
+  the window until the table stops changing.
+- Against closed forms on the default 66 ps window, at 20 ps (CPU, float64): longitudinal `Z = (1+j)√f` within 0.1 %;
+  transverse thick wall within the table's own `2√(f_min·t)`. See `tests/test_transverse_wake_sign.py`.
 - Out-of-window particles require explicit masking rather than edge-bin contamination.
 
 ### `Model and numerical conventions`
@@ -21,6 +28,16 @@ frequency-domain line density lambda~(omega) = exp(-omega^2 sigma_t^2 / 2),
 sigma_t = sigma_s / c. Z_parallel is only known on the positive-frequency
 grid; the negative-frequency side is filled in by the reality condition
 Z(-omega) = conj(Z(omega)) before the inverse FFT.
+
+An inverse FFT alone samples `Z` every `1/(n_points·dt)` and returns the wake
+summed over all its images one window apart. For `Z` that diverges as
+`1/√f` the `f = 0` sample has no value, and the sum is wrong by a constant of
+order `1/√(window)`; for `√f` the `t^-1.5` tail wraps around. Both come from
+the lowest frequencies. A share `cos^4(πf/2f_low)` of the spectrum below
+`f_low = 8/window` is therefore integrated as a continuous Fourier integral
+(trapezoidal rule on the table's own frequencies, filled in towards zero), on
+4097 times across the window, and interpolated onto the output grid. The
+inverse FFT does the rest.
 
 ## Usage
 

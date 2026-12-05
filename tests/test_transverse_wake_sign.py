@@ -16,6 +16,7 @@ from slipstream.tracking.native.tracker import NativeTracker
 from slipstream.wakefields.chambers import RoundChamber
 from slipstream.wakefields.impedance import Impedance
 from slipstream.wakefields.multilayer.round import round_chamber_dipole_impedance
+from slipstream.wakefields.shortrange import ShortRangeWake
 from slipstream.wakefields.transverse import TransverseWake
 
 Z0 = 376.730313668
@@ -52,7 +53,6 @@ def _resistive_wall(radius_m=10e-3, rho_ohm_m=1.7e-8):
     f = np.concatenate([np.logspace(6, 9, 301)[:-1], np.linspace(1e9, 5e12, 100001)])
     chamber = RoundChamber("pipe", radius_m, 1.0, [(rho_ohm_m, 0.0, 1.0)])
     z = round_chamber_dipole_impedance(chamber, f, 1e4, check=False)
-    # the 1/sqrt(f) singularity leaves a constant offset that falls as 1/sqrt(window): a 105 ns window keeps it near 1-2 %
     return TransverseWake.from_impedance(z, sigma_s_m=100e-6, dt=1e-13, n_points=1 << 20)
 
 
@@ -65,6 +65,36 @@ def test_resistive_wall_wake_acts_behind_the_source_as_the_thick_wall_formula():
         exact = math.sqrt(Z0 * rho * C_LIGHT / (math.pi * t)) / (math.pi * radius**3)
         assert at(t) == pytest.approx(exact, rel=0.03)
         assert abs(at(-t)) < 0.03 * exact
+
+
+def _probed(point, t, sigma_t):
+    """``point(s)`` for s > 0, zero ahead, as seen by a Gaussian probe bunch (s = u^2 removes the 1/sqrt(s) end)."""
+    u = np.linspace(0.0, math.sqrt(t + 8 * sigma_t), 20001)[1:]
+    pdf = np.exp(-0.5 * ((t - u**2) / sigma_t) ** 2) / (sigma_t * math.sqrt(2 * math.pi))
+    return np.trapezoid(pdf * point(u**2) * 2 * u, u)
+
+
+# Z = (1+j) A / sqrt(f) in the accelerator convention has W = 2 A / sqrt(t): a transverse thick wall.  Z = (1+j) sqrt(f) is the
+# longitudinal one, W = -1 / (2 pi t^1.5).  Both on the default grid, whose 66 ps window is only a few times the times checked.
+@pytest.mark.parametrize("window", [{}, dict(dt=1e-13, n_points=1 << 17)], ids=["default", "13ns"])
+def test_a_diverging_transverse_impedance_leaves_no_window_offset(window):
+    f = np.concatenate([[0.0], np.logspace(3, 9, 601)[:-1], np.linspace(1e9, 5e12, 100001)])
+    z = (1 + 1j) / np.sqrt(f.clip(f[1]))
+    sigma_m = 100e-6
+    wake = TransverseWake.from_impedance(Impedance(f, z.real, z.imag), sigma_m, **window)
+    for t in (1e-12, 5e-12, 20e-12):
+        i = np.argmin(np.abs(wake.t_s - t))
+        exact = _probed(lambda s: 2 / np.sqrt(s), wake.t_s[i], sigma_m / C_LIGHT)
+        assert wake.W_V_per_C_per_m[i] == pytest.approx(exact, rel=5e-3)
+        assert abs(wake.W_V_per_C_per_m[np.argmin(np.abs(wake.t_s + t))]) < 1e-2 * exact
+
+
+def test_the_longitudinal_tail_does_not_wrap_around_the_window():
+    f = np.linspace(0.0, 4e13, 800001)
+    wake = ShortRangeWake.from_impedance(Impedance(f, np.sqrt(f), np.sqrt(f)), 10e-6)
+    for t in (5e-12, 20e-12):
+        i = np.argmin(np.abs(wake.t_s - t))
+        assert wake.W_V_per_C[i] == pytest.approx(-1 / (2 * math.pi * wake.t_s[i] ** 1.5), rel=5e-3)
 
 
 ENERGY_EV, DELAY_S, OFFSET_M, DT_S = 3.0e9, 5e-13, 1e-3, 1e-14
