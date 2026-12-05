@@ -1,5 +1,9 @@
 # Changes
 
+## Unreleased
+
+- Give the CUDA graph replay test of the linac LSC kick an absolute tolerance floor, so round-off no longer fails it (#81).
+
 ## 1.2.0
 
 Several of these fixes change results; compare with 1.1.0 before reusing stored numbers.
