@@ -10,7 +10,7 @@ use case.
 ## Wrong results
 
 - [x] Transverse wake from a chamber-solver impedance was time-mirrored (#71)
-- [ ] Fiducialized cavities were all referred to the end-of-line arrival time (#74)
+- [x] Fiducialized cavities were all referred to the end-of-line arrival time (#74)
 - [ ] Resistive-wall wake from an impedance has a window-length offset (#73)
 
 ## Validation of existing physics
