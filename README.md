@@ -150,9 +150,10 @@ execution.
 
 ## Status and roadmap
 
-Slipstream is at version 1.1. Known gaps, planned physics, validation work
+Slipstream is at version 1.2. Known gaps, planned physics, validation work
 and performance items are tracked as
-[GitHub issues](https://github.com/astec-stfc/slipstream/issues). Items
+[GitHub issues](https://github.com/astec-stfc/slipstream/issues), and their order in
+[PLANS.md](PLANS.md). Items
 labelled `deferred` have no committed schedule and wait for a concrete use
 case; comment on one if you have it. Each physics model records the reference
 it was checked against in its [module page](docs/modules/README.md); a model

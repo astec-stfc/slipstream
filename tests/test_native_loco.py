@@ -34,6 +34,7 @@ from slipstream.analysis.nonlinear_opt import unique_names
 from slipstream.tracking.native import parse_elegant_lattice
 from slipstream.tracking.native import ring_warp
 from slipstream.tracking.native.elements import _corrector_kick
+from slipstream.tracking.native.lattice_import import ElementSpec
 from slipstream.tracking.native.ring import RingMap
 from slipstream.tracking.native.tracker import _apply_one_element
 
@@ -714,3 +715,61 @@ def test_real_booster_orm_matches_live_elegant(tmp_path):
 
     scale = np.abs(fd).max()
     assert np.abs(J_native - fd).max() / scale < 0.02
+
+
+# --- thick corrector: path length and double-single (issue 65) -------------------------------------------------------
+
+def uniform_field_trajectory(state, length, kick, plane, energy_eV, mc2_eV):
+    """Exact exit of a hard-edged uniform transverse field that adds ``sin(kick)`` to the momentum in ``plane``, linearly in
+    ``z``: ``dq/dz = p_q / pz`` and path ``dl/dz = (1 + delta) / pz``, by Gauss-Legendre quadrature."""
+    x, px, y, py, tau, delta = state
+    nodes, weights = np.polynomial.legendre.leggauss(12)
+    z, w = 0.5 * length * (nodes + 1), 0.5 * length * weights
+    p = 1 + delta
+    bent = np.sin(kick) * z / length
+    pxz, pyz = px + bent * (plane == "x"), py + bent * (plane == "y")
+    pz = np.sqrt(p * p - pxz**2 - pyz**2)
+    excess = np.sum(w * (pxz**2 + pyz**2) / (pz * (pz + p)))  # path minus length, without a difference
+    p0 = np.sqrt((energy_eV / mc2_eV) ** 2 - 1)
+    inv_beta, inv_beta0 = np.sqrt(1 + 1 / (p0 * p) ** 2), np.sqrt(1 + 1 / p0**2)
+    tau = tau + excess * inv_beta + length * (inv_beta - inv_beta0)
+    return [x + np.sum(w * pxz / pz), px + np.sin(kick) * (plane == "x"), y + np.sum(w * pyz / pz),
+            py + np.sin(kick) * (plane == "y"), tau, delta]
+
+
+@pytest.mark.parametrize("plane", ["x", "y"])
+@pytest.mark.parametrize("kick,slope", [(1e-3, 1e-3), (1e-3, -1e-3), (-1e-3, 1e-3), (-1e-3, -1e-3)])
+def test_thick_corrector_follows_the_uniform_field_trajectory(plane, kick, slope):
+    start = [1e-3, slope, -5e-4, -0.7 * slope, 0.0, 2e-3]
+    state = torch.tensor([start], dtype=torch.float64)
+    out = _corrector_kick(state, 0.2, kick, plane, torch.tensor(E0, dtype=torch.float64), torch.tensor(MC2, dtype=torch.float64))[0]
+    error = (out - torch.tensor(uniform_field_trajectory(start, 0.2, kick, plane, E0, MC2), dtype=torch.float64)).abs()
+    assert error[[0, 2]].max() < 1e-9 and error[[1, 3]].max() < 1e-8  # third order: elegant's map acts on slopes
+    assert error[4] < 1e-11  # without the kick-slope term of the path this is 1e-7 m
+
+
+def test_thick_corrector_is_as_symplectic_as_a_thin_one():
+    def error(length):
+        ring = RingMap([ElementSpec("K", "hkick", length, kick_x=1e-3)], E0, MC2, device="cpu", dtype=torch.float64)
+        M = torch.autograd.functional.jacobian(ring.turn, torch.zeros(6, dtype=torch.float64))
+        beta0 = (1 - (MC2 / E0) ** 2) ** 0.5  # the canonical partner of tau is -E / (p0 c), not delta
+        scale = torch.tensor([1, 1, 1, 1, 1, beta0], dtype=torch.float64)
+        M = scale[:, None] * M / scale
+        J = torch.zeros(6, 6, dtype=torch.float64)
+        for k, sign in ((0, 1.0), (2, 1.0), (4, -1.0)):
+            J[k, k + 1], J[k + 1, k] = sign, -sign
+        return (M.T @ J @ M - J).abs().max().item()
+
+    assert error(0.2) < 1.1 * error(0.0) < 2e-6  # both O(kick^2); without the term the thick one is at 1e-4
+
+
+@pytest.mark.parametrize("mode", [True, "hybrid"])
+def test_double_single_refuses_a_lattice_with_a_corrector_kick(mode):
+    for spec in (ElementSpec("H", "hkick", 0.2, kick_x=1e-3), ElementSpec("V", "vkick", 0.0, kick_y=-1e-3)):
+        with pytest.raises(NotImplementedError, match="corrector"):
+            RingMap([spec], E0, MC2, device="cpu", double_single=mode)
+    off = [ElementSpec("H", "hkick", 0.2)]
+    state = torch.tensor([[1e-2, 2e-4, 1e-3, -1e-4, 0.0, 1e-3]], dtype=torch.float64)
+    out = RingMap(off, E0, MC2, device="cpu", double_single=mode).track(state, 1, aperture=(1.0, 1.0)).state
+    expected = RingMap(off, E0, MC2, device="cpu", dtype=torch.float64).turn(state)
+    torch.testing.assert_close(out[:, :4], expected[:, :4], rtol=0, atol=1e-12)

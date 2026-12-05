@@ -85,6 +85,8 @@ class _ElementParams(NamedTuple):
     edge2_effects: int = 1
     csr_bins: int = 256
     csr_sg_halfwidth: int = 1
+    lsc_grid: tuple = ()
+    """``LinacTracker`` overrides of the LSC kernel's ``n_bins`` / ``smooth_passes``, as ``(name, value)`` pairs."""
     csr_substeps: tuple = ()
     csr_drift_phi_m: float = 0.0
     csr_drift_dz: float = 0.01
@@ -124,6 +126,8 @@ class _ElementParams(NamedTuple):
     phase_shift_rad: float = 0.0
     """RF-kind (and TDC) only: subtracted from ``phase_rad`` when the cavity is applied. ``LinacTracker.with_settings`` sets it to the fiducial shift
     so that a tensor ``phase_rad`` is read, unmodified, at every call (a shift applied once at construction would go stale in a replayed CUDA graph)."""
+    match_p0_at_entrance: bool = False
+    """``ElementSpec.match_p0_at_entrance`` of the first element, read only by ``LinacTracker(always_change_p0=True)``."""
 
 
 def _build_params(
@@ -246,6 +250,7 @@ def _rf_and_damping(
     skip_rf_kick: bool = False,
     tau_z_noise_s: torch.Tensor | None = None,
     tau_x_noise_s: torch.Tensor | None = None, tau_y_noise_s: torch.Tensor | None = None,
+    U0_eff_eV: torch.Tensor | None = None,
 ) -> torch.Tensor:
     """Compute rf and damping; see the module documentation for details."""
     tau_s = particles6[..., 4] / C_LIGHT
@@ -253,7 +258,7 @@ def _rf_and_damping(
     if skip_rf_kick:
         delta_kicked = particles6[..., 5]
     else:
-        delta_kicked = particles6[..., 5] + rf_kick(tau_s, params, Vrf_eff_V, omega_rf_eff, phi_s_eff, E0_eff_eV)
+        delta_kicked = particles6[..., 5] + rf_kick(tau_s, params, Vrf_eff_V, omega_rf_eff, phi_s_eff, E0_eff_eV, U0_eff_eV)
     if wake is not None:
         delta_kicked = delta_kicked - wake.voltage_at(tau_s, charge_per_particle_C) / E0_for_wake
     delta = damping_excitation(
@@ -299,6 +304,7 @@ def _step(
     skip_rf_kick: bool = False,
     tau_z_noise_s: torch.Tensor | None = None,
     tau_x_noise_s: torch.Tensor | None = None, tau_y_noise_s: torch.Tensor | None = None,
+    U0_eff_eV: torch.Tensor | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Compute step; see the module documentation for details."""
     particles6, energy_eV = _apply_elements(particles6, params, energy_eV, mc2_eV)
@@ -311,9 +317,17 @@ def _step(
         epsx_eff_m=epsx_eff_m, epsy_eff_m=epsy_eff_m,
         wake=wake, transverse_wake_x=transverse_wake_x, transverse_wake_y=transverse_wake_y,
         charge_per_particle_C=charge_per_particle_C, skip_rf_kick=skip_rf_kick,
-        tau_z_noise_s=tau_z_noise_s, tau_x_noise_s=tau_x_noise_s, tau_y_noise_s=tau_y_noise_s,
+        tau_z_noise_s=tau_z_noise_s, tau_x_noise_s=tau_x_noise_s, tau_y_noise_s=tau_y_noise_s, U0_eff_eV=U0_eff_eV,
     )
     return particles6, energy_eV
+
+
+def _arrive(spec: ElementSpec, p: _ElementParams, state: torch.Tensor, times: dict, refer: bool) -> _ElementParams:
+    """Record when the bunch ``state`` reaches the cavity or TDC ``p``. With ``refer`` (a nominal pass) also refer its phase to that
+    time, so that the elements downstream see the timing a tracker built with the resulting ``fiducial=`` will have."""
+    t = (state[..., 4] / C_LIGHT).mean().item()
+    times.setdefault((spec.name.upper(), spec.occurrence), []).append(t)
+    return p._replace(phase_rad=p.phase_rad - p.omega_rf * t) if refer else p
 
 
 class NativeTracker:
@@ -372,6 +386,8 @@ class NativeTracker:
         self.rf = rf
         self.exact_dipole = exact_dipole
         effective_specs = apply_errors(specs, errors) if errors else specs
+        if fiducial is not None:  # cavities in the line; the lumped RF is referred to t_ref_s below
+            effective_specs = fiducial.refer_phases(effective_specs)
         self._element_params = _build_params(
             effective_specs, n_kicks, n_kicks_bend, params.E0_eV, self.mc2_eV, self.device, dtype,
             integration_order=integration_order, rf_mode=rf, exact_dipole=exact_dipole,
@@ -461,11 +477,14 @@ class NativeTracker:
         trajectory = [particles0]
         state = particles0
         energy_eV = self._energy_eV_t
-        for p in self._element_params:
+        times: dict = {}
+        for spec, p in zip(self.specs, self._element_params):
+            if p.is_rf or p.is_tdc:
+                p = _arrive(spec, p, state, times, refer=self.fiducial is None)
             state, energy_eV = _apply_one_element(state, p, energy_eV, self._mc2_eV_t)
             trajectory.append(state)
         t_ref_s = (state[..., 4] / C_LIGHT).mean().item()
-        return FiducialReference(trajectory=torch.stack(trajectory, dim=0), t_ref_s=t_ref_s)
+        return FiducialReference(trajectory=torch.stack(trajectory, dim=0), t_ref_s=t_ref_s, element_t_s=times)
 
     def track(
         self, particles6: torch.Tensor, n_turns: int, sample_every: int = 1, progress: bool = False,
@@ -532,7 +551,7 @@ class NativeTracker:
         return state
 
     def _init_ramp_overrides(self, dtype: torch.dtype, device: torch.device) -> None:
-        names = ["Vrf_eff_V", "omega_rf_eff", "phi_s_eff", "E0_eff_eV", "tau_z_eff_s", "sigma_delta0_eff", "tau_z_noise_s"]
+        names = ["Vrf_eff_V", "omega_rf_eff", "phi_s_eff", "E0_eff_eV", "tau_z_eff_s", "sigma_delta0_eff", "tau_z_noise_s", "U0_eff_eV"]
         if self.optics is not None:
             names += ["tau_x_eff_s", "tau_y_eff_s", "epsx_eff_m", "epsy_eff_m", "tau_x_noise_s", "tau_y_noise_s"]
         self._ramp_overrides = {name: torch.zeros((), dtype=dtype, device=device) for name in names}
@@ -576,6 +595,7 @@ class NativeTracker:
             ov["tau_z_eff_s"].fill_(scaled.tau_z_s)
             ov["sigma_delta0_eff"].fill_(scaled.sigma_delta0)
             ov["tau_z_noise_s"].fill_(scaled.tau_z_s)  # quantum excitation follows radiation only, never IBS-modified tau
+            ov["U0_eff_eV"].fill_(scaled.U0_eV)  # the RF replaces this loss; the ramp's phase is a table value, not its balance
             if self.optics is not None:
                 scaled_opt = scaled_optics(self.optics, ratio)
                 ov["tau_x_eff_s"].fill_(scaled_opt.tau_x_s)
@@ -607,6 +627,7 @@ class NativeTracker:
                 charge_per_particle_C=self._charge_per_particle_C,
                 skip_rf_kick=(self.rf == "per_element"),
                 tau_z_noise_s=ov["tau_z_noise_s"], tau_x_noise_s=ov.get("tau_x_noise_s"), tau_y_noise_s=ov.get("tau_y_noise_s"),
+                U0_eff_eV=ov["U0_eff_eV"],
             )
 
             if self._elapsed_turns % sample_every == 0 or self._elapsed_turns == n_turns - 1:

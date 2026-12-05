@@ -9,7 +9,8 @@ Implements selected fixed-lattice one-turn ring transport using a packed Warp ke
 ### Limits and conventions
 
 - This is a CUDA forward-only optimization; tensor-gradient strengths and unsupported physics use PyTorch fallback.
-- Packing returns `None` for unsupported maps, including RF.
+- Packing returns `None` for unsupported maps, including RF, correctors and deflecting cavities (`kind="tdc"`); the torch map runs instead.
+  A deflecting cavity of non-zero length was once packed and tracked as a drift.
 - Field-free elements (drifts, zero-strength multipoles and exact sector bends
   without K1/K2) take one exact step, as `elements.track_element` does; only
   elements with kicks are sliced into `n_kicks` integrator stages.
@@ -51,8 +52,14 @@ def turn(state: torch.Tensor, packed: PackedRing, energy: float, mc2: float, *, 
 
 ## Numerical and implementation notes
 
-### `Module constants`
+### Change of `tau`
 
-Match elements.py's grouped reference-beta correction;
-left-to-right evaluation accumulates a visible float32
-tau residual over long lattices such as BR14.
+As in the torch maps ([`elements._delay`](elements.md#_delay)), the kernel sums
+the path excess (path length minus reference length) over an element's stages and
+adds `excess / beta + L * (1/beta - 1/beta0)` once, with neither term a
+difference of nearly equal numbers. `(sin(ds h) - ds h) / h`, which is such a
+difference, is formed in float64 by `pack`. Forming the change of `tau` as
+`arc / beta - ds / beta0` instead cost up to 3e-8 m per element in float32
+([issue 62](https://github.com/astec-stfc/slipstream/issues/62)).
+`tests/test_warp_ring_parity.py` holds the float32 error of the kernel on Warp's
+CPU backend to that of the torch path.

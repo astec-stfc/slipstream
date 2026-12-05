@@ -11,7 +11,7 @@ Integrates canonical (x,px,y,py,tau,delta) transport using symplectic splitting,
 - Canonical transverse momenta are not slopes; use the conversion helpers at boundaries.
 - Per-particle beta enters time of flight and RF phase.
 - Preserve cancellation-resistant bend algebra and reference subtraction.
-- Alternative edge models and higher curved-field terms are supported only where the actual implementation explicitly handles them.
+- Alternative edge models are supported only where the actual implementation explicitly handles them. In a bend the multipole field carries its curved-frame terms to a finite order: see [`_multipole_kick_increments`](#_multipole_kick_increments).
 - Distributed higher/skew multipoles require positive length; integrated_multipoles require zero length. Edge-effect flags support only 0 or 1.
 
 ### `Model and numerical conventions`
@@ -67,13 +67,14 @@ naive `3*len(drift_frac)` raw fragments into
 
 ### `_canonical_drift`
 
-Return `(x,px,y,py,arc_length)` after a canonical drift over fixed reference length `ds` and curvature `h`. In a straight drift, `pz=sqrt((1+delta)**2-px**2-py**2)`, `x+=ds*px/pz`, `y+=ds*py/pz`, and `arc_length=ds*(1+delta)/pz`. In a sector bend, preserve the cancellation-resistant sine/cosine identities. Its auxiliary factor gives `arc_length=factor*(1+delta)`: using factor alone changes time of flight.
+Return `(x,px,y,py,excess)` after a canonical drift over fixed reference length `ds` and curvature `h`, where `excess` is the physical path length minus `ds`. In a straight drift, `pz=sqrt((1+delta)**2-px**2-py**2)`, `x+=ds*px/pz`, `y+=ds*py/pz`, and `excess=ds*(px**2+py**2)/(pz*(pz+1+delta))`. In a sector bend, preserve the cancellation-resistant sine/cosine identities. Its auxiliary factor gives the path length `factor*(1+delta)` (using factor alone changes time of flight), and the excess is formed as `factor*gap + x*sin(ds*h) + (sin(ds*h)-ds*h)/h` with `gap = 1+delta-pz_theta` written as a sum of small terms, never as `factor*(1+delta) - ds`: see [`_delay`](#_delay).
 
 ### `_exact_dipole_drift`
 
 Exact map of a pure sector dipole whose field matches the reference
 curvature `h` (Forest's exact sector bend, as in PTC/Bmad), over
-reference length `ds` -- the `exact_dipole=True` alternative to
+reference length `ds`, returning the coordinate changes and the path
+length minus `ds` (see [`_delay`](#_delay)) -- the `exact_dipole=True` alternative to
 `_canonical_drift` + the dipole part of `_multipole_kick`. Same
 Hamiltonian, different splitting (the kicks then carry only K1/K2).
 
@@ -86,9 +87,68 @@ on-momentum particle is an exact fixed point. With elegant's splitting
 br14_simple vs a 1e-4 betatron signal) and float32 rounding of that
 swing dominated the tracking noise
 
+### `_delay`
+
+Change of `tau` over a path of length `ds + excess`:
+`excess/beta + ds*(1/beta - 1/beta0)`, equal to `(ds+excess)/beta - ds/beta0`.
+The second form subtracts two nearly equal lengths. Float32 then loses the
+change of `tau` in a drift or quadrupole altogether, with errors up to
+3e-8 m per element ([issue 59](https://github.com/astec-stfc/slipstream/issues/59)).
+Here `excess` comes from the drift maps without such a difference, and the
+velocity slip is `1/beta - 1/beta0 = -u^2 delta (2+delta) / (1/beta + 1/beta0)`
+with `u = mc / (p0 (1+delta))`. Magnets sum the excess over their steps and
+add the delay once. The drift and quadrupole, bend, exact-dipole, corrector,
+RF half-drift and deflecting-cavity paths all use it.
+
+At 150 MeV the float32 error of the change of `tau` is below 3e-12 m rms
+for the straight elements tested and below 5e-11 m for bends and RF
+(`tests/test_float32_transport.py`); storing `tau` itself in float32 costs
+about 8e-13 m for a 30 um bunch. Float64 results changed only at round-off
+(at most 4e-16 m in `tau` per element and 2e-15 m through the test chicane).
+
 ### `_multipole_kick_increments`
 
 Return the dipole and normal/skew multipole increments. The base terms are `Fy=h+k1*x+k2*(x*x-y*y)/2`, `Fx=k1*y+k2*x*y`, with `dpx=-ds*(1+h*x)*Fy` and `dpy=ds*(1+h*x)*Fx`. Higher terms use `Re/Im[(Kn+i*Ks)*(x+i*y)**n/n!]`. With `dipole=False`, the exact sector-dipole map carries the dipole field. Distributed strengths require a positive element length; zero-length kicks use integrated strengths.
+
+#### Curved frame
+
+Those expressions are a Maxwell field only in a straight magnet. In a bend
+(`h != 0`) they leave `div B = h Bx / (1 + h x)`, and the kick is then not the
+gradient of a potential, so the map is not symplectic
+([issue 64](https://github.com/astec-stfc/slipstream/issues/64)). The strengths
+set the mid-plane field, `By(x, 0)` from the normal and `Bx(x, 0)` from the skew
+ones; zero curl and divergence fix the field off the mid-plane. The kick is
+`ds * grad(psi)` with
+
+```text
+(1 + h x) (psi_xx + psi_yy) = h psi_x
+(1 + h x) By = -psi_x,   (1 + h x) Bx = psi_y
+```
+
+`psi` is expanded in powers of `x` and `y` up to total degree
+`max(n + 2, 4) + 1` for a multipole of order `n`, the field order of elegant's
+`CSBEND` with its default `NONLINEAR=1`. A kick from a truncated `psi` is still
+exactly a gradient, so the map is symplectic at any amplitude; what is left is
+the error of the field itself, which grows as the fifth power of the amplitude
+for `K1` and `K2`. For `K1` and `K2` the added terms are, with `g = h K1 - K2`,
+
+```text
+dpx += ds h y^2 ((K1 + K2 x) / 2 - h g y^2 / 24)
+dpy += ds h g (1 - h x) y^3 / 6
+```
+
+and `_curved_frame_terms` builds them for higher and skew orders. They vanish on
+the mid-plane, so the reference orbit does not depend on them. All are of second
+or higher order, leaving the linear optics unchanged, except that of a skew
+dipole term (`skew_multipoles` order 0) in a bend, `dpx += ds h Ks y`. A normal
+dipole field needs none. The Warp ring kernel and the double-single
+maps carry the same `K1`/`K2` terms.
+
+`tests/test_ring_nonlinear.py` compares the bend with the Lorentz force
+integrated in Cartesian coordinates through a field obtained separately from
+Laplace's equation (CPU float64, bend radius 1.25 m, 8 mm off axis): agreement
+below 5e-11 in `x`, `px`, `y`, `py` [m, 1] and `tau` [m] for normal orders 1 to 4
+and skew orders 0 to 2, where the straight-magnet field is off by 1e-9 to 1e-4.
 
 ### `_corrector_kick`
 
@@ -113,11 +173,20 @@ Position is unchanged (no path to drift through).
 `length>0`: exact reproduction of elegant's own `corrector_matrix`
 at `B2=0` (every higher-order/edge term in that matrix carries a
 `B2` factor and vanishes identically) -- not a small-angle
-approximation, an exact closed form. `tau` gets the ordinary
-(`h=0`) drift arc-length update; the `O(kick^2)` curvature
-correction to arc length is dropped (real corrector kicks are
-milliradian-scale, and this only feeds RF-phase bookkeeping, never a
-LOCO-tapped BPM reading).
+approximation, an exact closed form.
+
+Path length: in the kicked plane the slope runs from `u0` to `u0 + dv`
+inside the magnet, with `dv = sin(kick) * (1 - delta + delta^2)`, so the
+path excess over `length` is that of the entrance slopes plus
+`length * dv * (u0 / 2 + dv / 6)`, as elegant's second-order corrector
+matrix has it. Without the term in `u0` the map is not symplectic and the
+time of flight is wrong at second order
+([issue 65](https://github.com/astec-stfc/slipstream/issues/65)).
+Against the exact trajectory in a uniform field (CPU float64, `length`
+0.2 m, `kick`, slopes and `delta` of order 1e-3) `tau` agrees to 1e-11 m,
+and the largest element of the six-dimensional symplectic error on the
+reference orbit is `1.5 kick^2`, the same as a zero-length corrector,
+which kicks slopes.
 
 Elegant's own `R`/`C` matrix entries act on **slope** coordinates
 (`x'`, `y'`, its universal TRANSPORT-style matrix-method
@@ -223,7 +292,8 @@ With `a = V / (p0 c)` and `arg = phase_rad + omega_rf * tau / c`, the particle r
 with `q` the offset along that direction (a late particle is kicked towards `+q`; one at positive `q` loses energy where the kick is rising).
 The pair is symplectic for `dx^dpx + dy^dpy - beta0 dtau^ddelta`, the time and energy form; the tests check this and that the opposite sign of the
 energy term is not. Phase zero is the zero crossing of the deflection. Not modelled: transverse focusing and second-order terms of the mode,
-the finite length of the kick, wakes and any change of the reference energy.
+the finite length of the kick, wakes and any change of the reference energy. `RingMap` applies the cavity in the torch maps only: the Warp ring
+kernel does not pack it (the torch map runs) and double-single refuses a cavity with a nonzero voltage.
 
 ### `_rf_cavity_kick`
 
@@ -444,11 +514,11 @@ order-4-derived order-6 for the same n_kicks (verified empirically).
 
 ### `_canonical_drift`
 
-Return `(x,px,y,py,arc_length)` after a canonical drift over fixed reference length `ds` and curvature `h`. In a straight drift, `pz=sqrt((1+delta)**2-px**2-py**2)`, `x+=ds*px/pz`, `y+=ds*py/pz`, and `arc_length=ds*(1+delta)/pz`. In a sector bend, preserve the cancellation-resistant sine/cosine identities. Its auxiliary factor gives `arc_length=factor*(1+delta)`: using factor alone changes time of flight.
+Return `(x,px,y,py,excess)` after a canonical drift over fixed reference length `ds` and curvature `h`, where `excess` is the physical path length minus `ds`. In a straight drift, `pz=sqrt((1+delta)**2-px**2-py**2)`, `x+=ds*px/pz`, `y+=ds*py/pz`, and `excess=ds*(px**2+py**2)/(pz*(pz+1+delta))`. In a sector bend, preserve the cancellation-resistant sine/cosine identities. Its auxiliary factor gives the path length `factor*(1+delta)` (using factor alone changes time of flight), and the excess is formed as `factor*gap + x*sin(ds*h) + (sin(ds*h)-ds*h)/h` with `gap = 1+delta-pz_theta` written as a sum of small terms, never as `factor*(1+delta) - ds`: see [`_delay`](#_delay).
 
 ### `_canonical_drift`
 
-Return `(x,px,y,py,arc_length)` after a canonical drift over fixed reference length `ds` and curvature `h`. In a straight drift, `pz=sqrt((1+delta)**2-px**2-py**2)`, `x+=ds*px/pz`, `y+=ds*py/pz`, and `arc_length=ds*(1+delta)/pz`. In a sector bend, preserve the cancellation-resistant sine/cosine identities. Its auxiliary factor gives `arc_length=factor*(1+delta)`: using factor alone changes time of flight.
+Return `(x,px,y,py,excess)` after a canonical drift over fixed reference length `ds` and curvature `h`, where `excess` is the physical path length minus `ds`. In a straight drift, `pz=sqrt((1+delta)**2-px**2-py**2)`, `x+=ds*px/pz`, `y+=ds*py/pz`, and `excess=ds*(px**2+py**2)/(pz*(pz+1+delta))`. In a sector bend, preserve the cancellation-resistant sine/cosine identities. Its auxiliary factor gives the path length `factor*(1+delta)` (using factor alone changes time of flight), and the excess is formed as `factor*gap + x*sin(ds*h) + (sin(ds*h)-ds*h)/h` with `gap = 1+delta-pz_theta` written as a sum of small terms, never as `factor*(1+delta) - ds`: see [`_delay`](#_delay).
 
 ### `_corrector_kick`
 

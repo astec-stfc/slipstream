@@ -20,6 +20,7 @@ from slipstream.lattice.lattice import Lattice
 from slipstream.tracking.native import NativeTracker, parse_elegant_lattice
 from slipstream.tracking.native.errors import ErrorSpec, SampledError, apply_errors, resolve_rf_errors, sample_errors
 from slipstream.tracking.native.lattice_import import ElementSpec
+from slipstream.tracking.native.linac import LinacTracker
 
 DIAMOND2 = Path(__file__).resolve().parent.parent / "examples" / "diamond2booster"
 BR14_SIMPLE_LTE = DIAMOND2 / "lattice" / "br14_simple.lte"
@@ -181,3 +182,77 @@ def test_native_tracker_fiducial_shifts_phi_s_eff_by_minus_omega_rf_t_ref():
     expected = params.phi_s - params.omega_rf * fiducial.t_ref_s
     assert perturbed._phi_s_eff_t.item() == pytest.approx(expected)
 
+
+
+# A fiducial reference holds one arrival time per cavity.  A 5 MeV bunch with a momentum offset moves by picoseconds in a 10 m drift,
+# so the arrival times at the cavities of these lines differ.  Each fiducialized cavity must show the bunch centroid its own phase_rad.
+
+ENERGY_EV, MC2_EV, FREQ_HZ = 5.0e6, 510998.95, 3.0e9
+
+
+def _cavity(name, phase_rad, voltage_V=1.0e5):
+    return ElementSpec(name, "rf", 0.0, voltage_V=voltage_V, phase_rad=phase_rad, frequency_Hz=FREQ_HZ)
+
+
+def _line(second="C2"):
+    return [_cavity("C1", math.pi / 3), ElementSpec("D", "drift", 10.0), _cavity(second, math.pi / 4), ElementSpec("D", "drift", 5.0)]
+
+
+def _centroid():
+    u = torch.zeros(1, 6, dtype=torch.float64)
+    u[0, 4], u[0, 5] = 1.0e-3, 0.05  # zeta [m] late, and fast enough that the arrival time changes along the line
+    return u
+
+
+def _delta_after(gain_eV):
+    p0 = math.sqrt(ENERGY_EV**2 - MC2_EV**2)
+    energy = math.sqrt((p0 * 1.05) ** 2 + MC2_EV**2) + gain_eV
+    return math.sqrt(energy**2 - MC2_EV**2) / p0 - 1.0
+
+
+def _linac(specs, **kwargs):
+    return LinacTracker(specs, energy_eV=ENERGY_EV, mc2_eV=MC2_EV, dtype=torch.float64, device="cpu", always_change_p0=False, **kwargs)
+
+
+@pytest.mark.parametrize("second", ["C2", "C1"])  # "C1": two cavities share a name and are told apart by their order
+def test_every_fiducialized_cavity_shows_the_centroid_its_own_phase(second):
+    specs, u = _line(second), _centroid()
+    fiducial = _linac(specs).fiducialize(u)
+    out, _ = _linac(specs, fiducial=fiducial).track(u)
+    gain = 1.0e5 * (math.sin(math.pi / 3) + math.sin(math.pi / 4))
+    assert float(out[0, 5]) == pytest.approx(_delta_after(gain), rel=1e-12)
+    torch.testing.assert_close(out, fiducial.trajectory[-1], rtol=1e-12, atol=1e-15)  # the fiducial pass is that same run
+
+
+def test_another_element_with_a_cavitys_name_does_not_take_its_time():
+    specs, u = [ElementSpec("C1", "drift", 10.0), *_line()], _centroid()
+    fiducial = _linac(specs).fiducialize(u)
+    out, _ = _linac(specs, fiducial=fiducial).track(u)
+    torch.testing.assert_close(out, fiducial.trajectory[-1], rtol=1e-12, atol=1e-15)
+    assert float(out[0, 5]) == pytest.approx(_delta_after(1.0e5 * (math.sin(math.pi / 3) + math.sin(math.pi / 4))), rel=1e-12)
+
+
+def test_a_scanned_phase_is_referred_to_the_arrival_time_of_its_own_cavity():
+    specs, u = _line(), _centroid()
+    tracker = _linac(specs, fiducial=_linac(specs).fiducialize(u))
+    out, _ = tracker.with_settings(phase_rad={"C2": torch.tensor(0.2, dtype=torch.float64)}).track(u)
+    gain = 1.0e5 * (math.sin(math.pi / 3) + math.sin(0.2))
+    assert float(out[0, 5]) == pytest.approx(_delta_after(gain), rel=1e-12)
+
+
+def test_a_fiducialized_deflecting_cavity_does_not_kick_the_centroid_at_zero_phase():
+    specs = [ElementSpec("D", "drift", 10.0), ElementSpec("TD", "tdc", 0.0, voltage_V=1.0e5, frequency_Hz=FREQ_HZ),
+             ElementSpec("D", "drift", 5.0)]
+    u = _centroid()
+    out, _ = _linac(specs, fiducial=_linac(specs).fiducialize(u)).track(u)
+    assert float(out[0, 1]) == pytest.approx(0.0, abs=1e-15)
+
+
+def test_ring_with_per_element_rf_applies_the_fiducial_to_its_cavities():
+    specs, u = _line(), _centroid()
+    lattice = Lattice(15.0, ENERGY_EV, 0.0, 1.0e6, FREQ_HZ, 0.0, math.inf, 0.0, rest_mass_eV=MC2_EV)
+    kwargs = dict(dtype=torch.float64, device="cpu", rf="per_element")
+    fiducial = NativeTracker(specs, lattice, **kwargs).fiducialize(u)
+    out, _ = NativeTracker(specs, lattice, fiducial=fiducial, **kwargs).track(u, 1)
+    gain = 1.0e5 * (math.sin(math.pi / 3) + math.sin(math.pi / 4))
+    assert float(out[0, 5]) == pytest.approx(_delta_after(gain), rel=1e-12)

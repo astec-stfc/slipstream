@@ -34,4 +34,5 @@ ZLONGIT splits Z_parallel into two separate single-column files
 whichever name is missing from a given file reads back as zero, so
 the two calls' results can be combined directly); ZTRANSVERSE keeps
 all four of RealX/ImagX/RealY/ImagY in one file (call once per
-plane with the matching pair).
+plane with the matching pair, and pass `elegant_convention=True` to
+`TransverseWake.from_impedance`).

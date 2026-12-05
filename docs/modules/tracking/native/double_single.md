@@ -8,14 +8,15 @@ Represents selected frozen-energy ring coordinates as float32 high/low pairs for
 
 ### Limits and conventions
 
-- This path excludes misalignments, tensor strengths and evolving tau.
+- This path excludes misalignments, corrector kicks, deflecting cavities, tensor strengths and evolving tau. `RingMap` refuses a corrector with a
+  nonzero kick and a deflecting cavity with a nonzero voltage (`NotImplementedError`); both would otherwise be tracked as drifts.
 - IEEE rounding and absence of harmful reassociation/FMA contraction are required.
 - Keep the `|a| >= |b|` precondition adjacent to FastTwoSum.
 
 ### `Model and numerical conventions`
 
 Scope: the `exact_dipole` integrator of `elements.track_element` --
-straight drifts, exact sector dipoles, K1/K2 kicks, linear (`EDGE_ORDER=1`)
+straight drifts, exact sector dipoles, K1/K2 kicks (with their curved-frame terms in a bend), linear (`EDGE_ORDER=1`)
 edges with optional `HGAP`/`FINT`. No misalignments, no tensor
 strengths, no `tau` (frozen-energy tracking never reads it). Transcribed
 from `elements.py` operation for operation; `tests/test_ring_nonlinear.py`

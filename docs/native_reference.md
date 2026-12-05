@@ -50,6 +50,11 @@ dpx = -ds*(1+h*x)*Fy
 dpy =  ds*(1+h*x)*Fx
 ```
 
+In a bend the same kick also carries the terms that make the field satisfy
+Maxwell's equations in the curved frame, which for `k1` and `k2` are of second
+and higher order in `y` (elegant's `NONLINEAR=1`; see
+[elements](modules/tracking/native/elements.md#curved-frame)).
+
 The current implementation also supports normal/skew higher multipoles and
 zero-length integrated multipoles. It uses the factorial-normalized complex
 polynomial convention documented in [multipoles](ring_multipoles.md).
@@ -57,7 +62,9 @@ The exact-dipole alternative transports the dipole field in the drift map
 and excludes it from the remaining kicks.
 
 Magnetic time of flight uses the live relativistic particle velocity:
-`tau += arc_length/beta - ds/beta0`. Magnetic transport alone has no
+`tau += arc_length/beta - ds/beta0`, evaluated as
+`excess/beta + ds*(1/beta - 1/beta0)` so that float32 keeps it
+([elements](modules/tracking/native/elements.md#_delay)). Magnetic transport alone has no
 per-bend radiation loss or excitation. Opt-in [local dipole radiation](modules/tracking/native/radiation.md), RF and collective effects update
 momentum through their separate element/tracker paths.
 
@@ -94,6 +101,11 @@ uses inline cavities and has no ring-average radiation or IBS.
 
 The ring RF helper returns fractional energy increment
 `(Vrf/E0)*(sin(phi_s+omega_rf*tau_s)-sin(phi_s))`, with `tau_s=tau/c`.
+In a ramp the phase is the table's, not a balance of the loss: the kick is
+`(Vrf*sin(phase+omega_rf*tau_s)-U0)/E0`, with `U0` the energy loss per turn at
+the instantaneous energy (it scales as `E^4`), and the reference energy rises by the ramp
+(`delta` and the angles are rescaled to the new reference each turn). A table that holds
+the synchronous particle in place has `Vrf*sin(phase) = U0 + dE/turn`.
 The lumped tracker adds this directly to momentum delta, an ultrarelativistic
 small-kick approximation; it does not perform an exact low-beta conversion.
 Per-cavity RF instead adds the local energy gain to particle gamma and
@@ -145,7 +157,7 @@ implemented energy-ratio convention is documented in
 
 Longitudinal wakes act on trailing particles; CSR has its own causal/sign
 convention because radiation can overtake the bunch. The linac provides
-unshielded steady-state CSR, local LSC, explicit fast-grid approximations,
+unshielded steady-state CSR, 1D LSC, explicit fast-grid approximations,
 and a single-upstream-bend drift carry. Shielding and complete overlapping
 history/transients remain outside that model. See
 [collective kernels](modules/tracking/native/collective.md).

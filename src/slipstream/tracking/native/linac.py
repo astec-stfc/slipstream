@@ -1,5 +1,5 @@
 """Tracks one canonical single pass through ordered elements, with inline RF and optional structure
-wakes, local LSC and CSR. See docs/modules/tracking/native/linac.md."""
+wakes, LSC and CSR. See docs/modules/tracking/native/linac.md."""
 from __future__ import annotations
 
 import functools
@@ -27,7 +27,7 @@ from .elements import _match_energy_to_centroid, _rebase_reference, reference_of
 from .errors import FiducialReference, SampledError, apply_errors
 from .lattice_import import ElementSpec
 from .radiation import bend_radiation_kick
-from .tracker import _ElementParams, _apply_one_element, _build_params
+from .tracker import _ElementParams, _apply_one_element, _arrive, _build_params
 
 
 def resolve_wakes(specs: list[ElementSpec], base_dir: str | Path = ".") -> list[ElementSpec]:
@@ -54,10 +54,11 @@ def _apply_collective_kick(
     pipe_radius_b_m: float | None, lsc_radius_factor: float,
     csr_softening_m: float | None, compile_collective_chunks: bool = False,
     fast_collective_effects: bool = False, csr_bins: int = 256, csr_sg_halfwidth: int = 1,
-    csr_slippage_m: float | None = None,
+    csr_slippage_m: float | None = None, lsc_grid: tuple = (),
 ) -> torch.Tensor:
     """Compute apply collective kick; see the module documentation for details."""
     delta = particles6[..., 5]
+    grid = dict(lsc_grid)  # empty: each LSC kernel's own defaults
     eff_length_m = csr_length_m
     if csr and csr_rho_m != 0.0 and csr_drift_start_m is not None:
         sigma_z_m = particles6[..., 4].std()
@@ -68,7 +69,7 @@ def _apply_collective_kick(
         lsc_kick, csr_kick = _lsc_csr_delta_kicks(
             particles6[..., 4], charge_per_particle_C, particles6[..., 0], particles6[..., 2],
             energy_eV, mc2_eV, length_m, csr_rho_m, eff_length_m,
-            pipe_radius_b_m, lsc_radius_factor, csr_softening_m, compile_collective_chunks,
+            pipe_radius_b_m, lsc_radius_factor, csr_softening_m, compile_collective_chunks, **grid,
         )
         delta = delta + lsc_kick + csr_kick
         return torch.cat([particles6[..., :5], delta.unsqueeze(-1)], dim=-1)
@@ -77,13 +78,13 @@ def _apply_collective_kick(
         if fast_collective_effects:
             lsc_kick = lsc_delta_kick_fast(
                 particles6[..., 4], charge_per_particle_C, particles6[..., 0], particles6[..., 2],
-                energy_eV, mc2_eV, length_m, pipe_radius_b_m=pipe_radius_b_m, radius_factor=lsc_radius_factor,
+                energy_eV, mc2_eV, length_m, pipe_radius_b_m=pipe_radius_b_m, radius_factor=lsc_radius_factor, **grid,
             )
         else:
             lsc_kick = lsc_delta_kick(
                 particles6[..., 4], charge_per_particle_C, particles6[..., 0], particles6[..., 2],
                 energy_eV, mc2_eV, length_m, pipe_radius_b_m=pipe_radius_b_m, radius_factor=lsc_radius_factor,
-                compile_chunks=compile_collective_chunks,
+                compile_chunks=compile_collective_chunks, **grid,
             )
         delta = delta + lsc_kick
     if csr and csr_rho_m != 0.0:
@@ -125,7 +126,7 @@ def _maybe_collective_kick(
         particles6, energy_eV, mc2_eV, charge_per_particle_C, p.length,
         lsc, csr_active, csr_rho_m, csr_length_m, csr_drift_start_m,
         pipe_radius_b_m, lsc_radius_factor, csr_softening_m,
-        compile_collective_chunks, fast_collective_effects, p.csr_bins, p.csr_sg_halfwidth, csr_slippage_m,
+        compile_collective_chunks, fast_collective_effects, p.csr_bins, p.csr_sg_halfwidth, csr_slippage_m, p.lsc_grid,
     )
 
 
@@ -208,7 +209,7 @@ def _track_dipole_subcycled(
             particles6, energy_eV, mc2_eV, charge_per_particle_C, sub_length,
             lsc, csr_active, csr_rho_m, sub_length, None,
             pipe_radius_b_m, lsc_radius_factor, csr_softening_m,
-            compile_collective_chunks, fast_collective_effects, p.csr_bins, p.csr_sg_halfwidth,
+            compile_collective_chunks, fast_collective_effects, p.csr_bins, p.csr_sg_halfwidth, lsc_grid=p.lsc_grid,
         )
     return particles6 - p.offset
 
@@ -223,7 +224,9 @@ def _track_one_element(
     radiation_generator: torch.Generator | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """One element's worth of work -- transport, then (if active) the collective kick, then (if
-    ``always_change_p0``) recentering."""
+    ``always_change_p0``) recentering. ``p.match_p0_at_entrance`` also recentres first."""
+    if always_change_p0 and p.match_p0_at_entrance:
+        particles6, energy_eV = _match_energy_to_centroid(particles6, energy_eV, mc2_eV)
     if p.radiation_substeps:
         for before, after in p.radiation_substeps:
             particles6, energy_eV = _apply_one_element(particles6, before, energy_eV, mc2_eV)
@@ -322,7 +325,17 @@ class LinacTracker:
         csr_transient: bool = False,
         csr_drift_model: str = "overtaking",
         generator: torch.Generator | None = None,
+        lsc_bins: int | None = None,
+        lsc_smooth_passes: int | None = None,
     ):
+        for name, value, minimum in (("lsc_bins", lsc_bins, 2), ("lsc_smooth_passes", lsc_smooth_passes, 0)):
+            if value is not None and (isinstance(value, bool) or not isinstance(value, int) or value < minimum):
+                raise ValueError(f"{name} must be None or an integer of at least {minimum}")
+        lsc_grid = tuple((key, value) for key, value in (("n_bins", lsc_bins), ("smooth_passes", lsc_smooth_passes))
+                         if value is not None)
+        if lsc and lsc_grid and pipe_radius_b_m is not None and not fast_collective_effects:
+            raise ValueError("lsc_bins and lsc_smooth_passes with pipe_radius_b_m need fast_collective_effects=True "
+                             "(the pairwise pipe formula has no grid)")
         radiating = any(s.synch_rad or s.isr for s in specs)
         if radiating:
             if (compile or always_change_p0 or mc2_eV != ELECTRON_MASS_EV
@@ -353,17 +366,17 @@ class LinacTracker:
 
         effective_specs = apply_errors(specs, errors) if errors else specs
         if fiducial is not None:
-            effective_specs = [
-                replace(s, phase_rad=s.phase_rad - 2.0 * math.pi * s.frequency_Hz * fiducial.t_ref_s)
-                if s.kind in ("rf", "tdc") else s
-                for s in effective_specs
-            ]
+            effective_specs = fiducial.refer_phases(effective_specs)
         self._element_params = _build_params(
             effective_specs, n_kicks, n_kicks_bend, energy_eV, mc2_eV, self.device, dtype,
             integration_order=integration_order, rf_mode="per_element",
             change_p0_override=False if always_change_p0 else None,
             allow_local_radiation=True,
         )
+        if lsc_grid:
+            self._element_params = [p._replace(lsc_grid=lsc_grid) for p in self._element_params]
+        if effective_specs and effective_specs[0].match_p0_at_entrance:
+            self._element_params[0] = self._element_params[0]._replace(match_p0_at_entrance=True)
         for i, spec in enumerate(effective_specs):
             if not (spec.synch_rad or spec.isr):
                 continue
@@ -510,9 +523,9 @@ class LinacTracker:
                 if not all(allowed[key](spec) for spec in by_name[name]):
                     raise ValueError(f"{key} does not apply to element {name} ({by_name[name][0].kind})")
         as_value = lambda v: v.to(device=self.device, dtype=self.dtype) if isinstance(v, torch.Tensor) else v  # noqa: E731
-        t_ref_s = self.fiducial.t_ref_s if self.fiducial is not None else 0.0
+        t_ref = self.fiducial.times_for(self.specs) if self.fiducial is not None else [0.0] * len(self.specs)
 
-        def override(p, name):
+        def override(p, name, t_ref_s):
             changes = {}
             for key in ("k1", "k2"):
                 if name in requested.get(key, {}):
@@ -525,14 +538,14 @@ class LinacTracker:
                 changes["phase_rad"] = as_value(requested["phase_rad"][name])
                 changes["phase_shift_rad"] = p.omega_rf * t_ref_s
             if p.csr_substeps:
-                changes["csr_substeps"] = tuple(override(sub, name) for sub in p.csr_substeps)
+                changes["csr_substeps"] = tuple(override(sub, name, t_ref_s) for sub in p.csr_substeps)
             return p._replace(**changes) if changes else p
 
         if len(self.specs) != len(self._element_params):
             raise RuntimeError("element parameters no longer match the lattice specs")
         new = object.__new__(LinacTracker)
         new.__dict__.update(self.__dict__)
-        new._element_params = [override(p, spec.name.upper()) for spec, p in zip(self.specs, self._element_params)]
+        new._element_params = [override(p, spec.name.upper(), t) for spec, p, t in zip(self.specs, self._element_params, t_ref)]
         return new
 
     def with_wake_windows(
@@ -672,11 +685,14 @@ class LinacTracker:
         trajectory = [particles0]
         state = particles0
         energy_eV = self._energy_eV_t
-        for p in self._element_params:
+        times: dict = {}
+        for spec, p in zip(self.specs, self._element_params):
+            if p.is_rf or p.is_tdc:
+                p = _arrive(spec, p, state, times, refer=self.fiducial is None)
             state, energy_eV = self._step_fn(
                 state, p, energy_eV, self._mc2_eV_t, self.always_change_p0, 0.0,
                 self.lsc, False, self.pipe_radius_b_m, self.lsc_radius_factor, self.csr_softening_m,
             )
             trajectory.append(state)
         t_ref_s = (state[..., 4] / C_LIGHT).mean().item()
-        return FiducialReference(trajectory=torch.stack(trajectory, dim=0), t_ref_s=t_ref_s)
+        return FiducialReference(trajectory=torch.stack(trajectory, dim=0), t_ref_s=t_ref_s, element_t_s=times)
