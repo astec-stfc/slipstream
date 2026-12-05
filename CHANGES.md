@@ -1,6 +1,19 @@
 # Changes
 
-## Unreleased
+## 1.2.0
+
+Several of these fixes change results; compare with 1.1.0 before reusing stored numbers.
 
 - Refer each fiducialized cavity and TDC to the beam's arrival there, not at the end of the line; ring `rf="per_element"` no longer ignores `fiducial=`. Results that used `fiducial=` with several cavities change (#74, #75).
 - Fix `TransverseWake.from_impedance`, which returned a time-mirrored wake for chamber-solver impedances; elegant `ZTRANSVERSE` tables now need `elegant_convention=True`; rebuild wake tables saved from the old result (#71, #72).
+- Stop the Warp ring kernel and double-single from ignoring a deflecting cavity (#69, #70).
+- Add the curved-frame field terms to bends with `K1` or higher; results off the mid-plane change and `NONLINEAR=0` elegant lattices now differ (#64, #68).
+- Fix the path length of thick correctors; double-single now refuses corrector kicks (#65, #67).
+- Keep the change of `tau` in float32 transport, torch and Warp; float32 results change (#59, #60, #62, #66).
+- Use the free-space field for linac space charge without a pipe radius, and add `lsc_bins` and `lsc_smooth_passes` (#54, #58).
+- Fix the sign of the linac longitudinal space-charge kick; earlier linac LSC results are wrong (#54, #57).
+- Match the reference momentum ahead of the first element, as elegant does (#55, #56).
+- Fix the RF energy balance in ramped tracking and add the booster ramp example (#50, #52).
+- Fix quantum excitation with IBS in ramped ring tracking, which used the IBS-modified damping time.
+- Fix `linac_twiss_table` beta, alpha and dispersion across RF sections.
+- Add the CLARA GPSR examples (#16).
