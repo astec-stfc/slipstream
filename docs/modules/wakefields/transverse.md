@@ -14,8 +14,10 @@ Dipole wake voltage is a convolution against charge-weighted transverse offset r
   `-j` times that (resistive wall: `Re Z > 0`, `Im Z < 0`): pass `elegant_convention=True` for it. The wrong setting
   gives a wrong wake without any error.
 - The kick sign and size are tested against closed forms (`tests/test_transverse_wake_sign.py`). They also agree with
-  elegant 2026.3.0 for a driver and witness pair: `ZTRANSVERSE` resonator within 0.4 %, `TRWAKE` table to the printed
-  precision.
+  elegant 2026.3.0 (one-off comparison, not repeated by the tests; CPU, float64): 3 GeV, 1 pC shared by a driver offset
+  1 mm and a witness on axis 0.5, 2 or 7.5 ps behind, x and y. `ZTRANSVERSE` resonator (100 GHz, Q = 2, 1 MΩ/m,
+  `dt` = 20 fs, 2^16 points, `INTERPOLATE=1`, 3 µm probe) agrees within 0.4 %. `TRWAKE` table
+  (`2e16 (t/1 ps) exp(-t/1 ps)` V/C/m, 10 fs steps, `INTERPOLATE=1`) agrees to the six printed digits.
 - A resistive-wall impedance diverges as `1/√f`, and the FFT window then leaves a constant offset in `W` that falls as
   `1/√(n_points·dt)`. Use a window much longer than the times of interest and check convergence.
 - Convert tau from metres to seconds at the native boundary.

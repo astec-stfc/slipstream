@@ -61,7 +61,7 @@ class TransverseWake:
         and ``Im Z < 0`` for a resistive wall)."""
         if not elegant_convention:
             # Z(-f) = -conj(Z(f)) here, so -jZ has the longitudinal symmetry that the transform below assumes.
-            impedance = Impedance(impedance.freq_Hz, impedance.ImZ_ohm, -impedance.ReZ_ohm)
+            impedance = Impedance(impedance.freq_Hz, impedance.ImZ_ohm, -np.asarray(impedance.ReZ_ohm))
         t, W = wake_potential_from_impedance(impedance, sigma_s_m, dt=dt, n_points=n_points)
         if trim is not None:
             t, W = trim_wake(t, W, *trim)
