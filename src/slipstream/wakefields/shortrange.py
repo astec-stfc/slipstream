@@ -19,9 +19,9 @@ def wake_potential_from_impedance(
     dt: float = 2e-15,
     n_points: int = 1 << 15,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Return (t [s], W [V/C]), t centered on 0, for a Gaussian probe bunch. ``Z`` is linear between the table's frequencies and
-    zero outside them. The part below ``8 / (n_points * dt)`` is integrated directly, so the long tail that it carries does not wrap
-    around the window."""
+    """Return (t [s], W [V/C]), t centered on 0, for a Gaussian probe bunch. ``Z`` is linear between the table's
+    frequencies and zero outside them. A share of the spectrum below ``8 / (n_points * dt)``, all of it at zero
+    frequency, is integrated directly, so a slowly decaying tail does not wrap around the window."""
     sigma_t = sigma_s_m / C_LIGHT
     window = n_points * dt
     f_low = 8.0 / window
@@ -41,17 +41,24 @@ def wake_potential_from_impedance(
     Z = np.where(f_fft < 0, np.conj(Z), Z)
     W = np.fft.ifft(Z).real / dt
 
-    # the low band: trapezoidal integral over the table's own frequencies, filled in towards f = 0 where Z may diverge. It is smooth
-    # in t (at most 8 oscillations across the window), so it is evaluated on a coarse grid and interpolated.
+    # the low band: trapezoidal integral over the table's own frequencies, filled in towards f = 0 where Z may diverge
     table = np.asarray(impedance.freq_Hz, dtype=np.float64)
-    f = np.union1d(f_low * np.linspace(0.0, 1.0, 1025) ** 2, table[(table > 0) & (table < f_low)])
-    f = np.union1d(f, np.nextafter(table[:1], 0.0).clip(0.0, f_low))  # Z steps up from zero at the first table frequency
+    steps = np.concatenate([np.nextafter(table[:1], -np.inf), np.nextafter(table[-1:], np.inf)])  # Z is zero outside
+    f = np.union1d(f_low * np.linspace(0.0, 1.0, 1025) ** 2, np.concatenate([table, steps]).clip(0.0, f_low))
     weight = np.zeros_like(f)
     weight[:-1] += 0.5 * np.diff(f)
     weight[1:] += 0.5 * np.diff(f)
-    c = spectrum(f) * low_share(f) * weight
+    # share each point between its neighbours on a uniform grid, so that the cost below does not grow with the table
+    node = np.linspace(0.0, f_low, 4097)
+    x = f / node[1]
+    j = np.minimum(x.astype(np.int64), len(node) - 2)
+    value = spectrum(f) * low_share(f) * weight
+    c = np.zeros(len(node), dtype=np.complex128)
+    np.add.at(c, j, value * (1.0 - (x - j)))
+    np.add.at(c, j + 1, value * (x - j))
+    # the band is smooth in t (at most 8 oscillations across the window): evaluate on a coarse grid and interpolate
     t_coarse = np.linspace(-window / 2, window / 2, 4097)
-    low = np.array([2.0 * (np.exp(2j * np.pi * s * f) @ c).real for s in t_coarse])
+    low = np.array([2.0 * (np.exp(2j * np.pi * s * node) @ c).real for s in t_coarse])
 
     t = np.arange(n_points) * dt
     t = np.where(t >= window / 2, t - window, t)

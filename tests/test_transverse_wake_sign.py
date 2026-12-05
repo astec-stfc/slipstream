@@ -74,8 +74,8 @@ def _probed(point, t, sigma_t):
     return np.trapezoid(pdf * point(u**2) * 2 * u, u)
 
 
-# Z = (1+j) A / sqrt(f) in the accelerator convention has W = 2 A / sqrt(t): a transverse thick wall.  Z = (1+j) sqrt(f) is the
-# longitudinal one, W = -1 / (2 pi t^1.5).  Both on the default grid, whose 66 ps window is only a few times the times checked.
+# Z = (1+j) A / sqrt(f) in the accelerator convention has W = 2 A / sqrt(t): a transverse thick wall.  Z = (1+j) sqrt(f)
+# is the longitudinal one, W = -1 / (2 pi t^1.5). The default grid's 66 ps window is only a few times the times checked.
 @pytest.mark.parametrize("window", [{}, dict(dt=1e-13, n_points=1 << 17)], ids=["default", "13ns"])
 def test_a_diverging_transverse_impedance_leaves_no_window_offset(window):
     f = np.concatenate([[0.0], np.logspace(3, 9, 601)[:-1], np.linspace(1e9, 5e12, 100001)])
@@ -95,6 +95,14 @@ def test_the_longitudinal_tail_does_not_wrap_around_the_window():
     for t in (5e-12, 20e-12):
         i = np.argmin(np.abs(wake.t_s - t))
         assert wake.W_V_per_C[i] == pytest.approx(-1 / (2 * math.pi * wake.t_s[i] ** 1.5), rel=5e-3)
+
+
+@pytest.mark.parametrize("points", [101, 1_000_001])
+def test_a_table_that_ends_inside_the_low_band_adds_nothing_above_its_last_frequency(points):
+    """A flat Z = 1 up to 100 MHz, far below the default grid's 122 GHz low band: W(0) = 2 * 100 MHz exactly."""
+    f = np.linspace(0.0, 1e8, points)
+    wake = ShortRangeWake.from_impedance(Impedance(f, np.ones_like(f), np.zeros_like(f)), 10e-6)
+    assert wake.W_V_per_C[np.argmin(np.abs(wake.t_s))] == pytest.approx(2e8, rel=1e-3)
 
 
 ENERGY_EV, DELAY_S, OFFSET_M, DT_S = 3.0e9, 5e-13, 1e-3, 1e-14
