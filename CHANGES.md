@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Fix the exit of a displaced bend: `DX` (and `DY` of a bend rolled by 90 degrees) left `x` off by `offset * angle^2 / 2` and the time of flight off by `offset * sin(angle)`; results with bend alignment errors change, in the Warp ring kernel too (#84, #22).
+- Fix the exit of a displaced bend: `DX` (and `DY` of a bend rolled by 90 degrees) left `x` off by `offset * angle^2 / 2` and the time of flight off by `offset * sin(angle)`; results with bend alignment errors change, in the Warp ring kernel too (#84, #85, #22).
 
 ## 1.2.1
 
