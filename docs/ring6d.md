@@ -5,8 +5,9 @@ offsets in metres and rolls in radians of named families (case insensitive).
 As with `with_strengths`, tensors shaped `(M, 1)` broadcast over native
 particle states shaped `(M, N, 6)`. The transforms use tensor trigonometry,
 preserve gradients and use the PyTorch transport path. Double-single
-tracking does not support alignment errors. Bend alignment retains the
-documented flat-space approximation in `elements._misalign`.
+tracking does not support alignment errors. A bend is moved as a rigid body
+about its entrance (offset and roll about the beam axis); pitch, yaw and
+longitudinal offset are not modelled (see `elements._misalign`).
 
 Alignment errors move the closed orbit. Dynamic aperture launched from the
 nominal orbit measures acceptance of that particular injection, rather than

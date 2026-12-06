@@ -170,7 +170,12 @@ Coupled optics needs the eigenmode construction rather than independently
 applying those two-dimensional expressions.
 
 Transverse offsets and rolls sandwich local element transport with coordinate
-translations/rotations. They are not a full pitch/yaw rigid-body bend model.
+translations/rotations. A bend is moved as a rigid body about its entrance:
+its exit frame is turned by the bend angle, so only `cos(angle)` of an offset
+in the bending plane shows in `x` and the particles drift `sin(angle)` times
+the offset to the nominal exit plane (elegant's `dxf` and `dzf`). `TILT` turns
+the downstream frame too, so a dipole roll gives no vertical steering. Pitch,
+yaw, longitudinal offset and elegant's `ETILT` are not modelled.
 Fiducialization preserves the reference-arrival convention across RF models;
 its live-reference acceptance is distinct from testing its internal phase
 algebra. See [errors](modules/tracking/native/errors.md) and

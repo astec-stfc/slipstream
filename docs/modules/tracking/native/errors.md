@@ -66,6 +66,10 @@ Cross-rule `bind` and `sampled` behavior is not implemented.
 for VOLT, Hz for FREQ, elegant's own K1/K2 units) if `fractional=False`;
 a dimensionless fraction of the element's own current value if
 `fractional=True`.
+`DX`, `DY` and `TILT` move a bend as a rigid body about its entrance. `TILT`
+rolls the frame downstream of it too, as elegant's `TILT` does: a roll error
+of a dipole does not steer the beam vertically, and elegant's `ETILT` is not
+modelled (see `elements._misalign`).
 `distribution`: `"gaussian"` (clipped at +/-`cutoff` sigma,
 resampled if outside -- elegant's own `gauss_rn_lim`), `"uniform"`
 (`[-amplitude, +amplitude]`), or `"plus_or_minus"` (exactly
