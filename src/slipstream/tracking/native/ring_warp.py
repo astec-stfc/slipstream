@@ -324,7 +324,23 @@ if wk._HAVE_WARP:
                 yr = x * st + y * ct
                 pxr = px * ct - py * st
                 pyr = px * st + py * ct
-                x, y, px, py = xr + dx[e], yr + dy[e], pxr, pyr
+                shift_x = dx[e]
+                shift_y = dy[e]
+                ahead = zero
+                if bend:  # as elements._misalign and _bend_exit_drift: a bend leaves in a frame turned by its angle
+                    in_plane = dx[e] * ct + dy[e] * st
+                    half_sine = wk.wp.sin(angle[e] / two)
+                    shift_x = shift_x - two * half_sine * half_sine * in_plane * ct
+                    shift_y = shift_y - two * half_sine * half_sine * in_plane * st
+                    ahead = in_plane * wk.wp.sin(angle[e])
+                x, y, px, py = xr + shift_x, yr + shift_y, pxr, pyr
+                if ahead != zero:
+                    pt2 = px * px + py * py
+                    pz = wk.wp.sqrt((one + delta) * (one + delta) - pt2)
+                    inv_pz = one / pz
+                    x = x + ahead * px * inv_pz
+                    y = y + ahead * py * inv_pz
+                    tau = tau + (ahead + ahead * inv_pz * pt2 / (pz + (one + delta))) * inv_beta
 
             x = x - offset[e, 0]
             px = px - offset[e, 1]

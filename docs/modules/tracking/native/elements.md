@@ -219,16 +219,25 @@ rigid rotation of the transverse plane commutes with the
 slope<->canonical `pz` normalization (depends only on
 `px^2+py^2`, rotation-invariant).
 
-**Bounded, documented approximation for CSBEND specifically**: real
-elegant gives bends a separate, exact rigid-body misalignment
-treatment accounting for the curved reference trajectory
-(`malign_mat.c`, cited to M. Venturini, ALSU-AP-TN-2021-001) -- not
-implemented here. This function's flat-space sandwich is applied
-uniformly to every element type, exact for `h=0` but an
-approximation for CSBEND, bounded the same way this module's other
-CSBEND simplifications are (`h*x ~ 1e-4` for this repo's real
-bends). Revisit if a lattice with much larger bend curvature or
-particle amplitude needs the exact treatment.
+**Bends.** A bend leaves in a frame turned by its angle, so a displaced
+bend is not a straight element sandwiched between two translations. Pass
+`angle` on exit and the sandwich becomes the rigid-body move of a hard-edge
+magnet about its entrance, as in elegant's `CSBEND` (`dxf = dx cos(angle)`,
+`dzf = dx sin(angle)`), here with the roll included:
+
+- only `(1 - cos(angle))` times the offset in the bending plane is taken off
+  the translation added on leaving, and
+- `_bend_exit_drift` carries the particles the remaining `sin(angle)` times
+  that offset along the beam, to the nominal exit plane. The time of flight
+  between the nominal planes then changes only to second order in the
+  offset; without the drift it changed by `dx sin(angle)`.
+
+The offset in the bending plane is `dx cos(tilt) + dy sin(tilt)`. It is
+checked against a lab-frame calculation (uniform field in a moved wedge,
+`tests/test_bend_alignment.py`) to 1e-9 m. `tilt` turns the frame downstream
+of the bend as well (elegant's `TILT`); elegant's `ETILT`, which keeps the
+downstream frame, `dz`, pitch and yaw are not modelled. Quadrupoles,
+sextupoles and the other straight elements are unchanged (`angle = 0`).
 
 `dx`/`dy`/`tilt` may each be a 0-d tensor (LOCO's own alignment
 fit needs gradients exactly at the nominal zero-misalignment point) --
@@ -239,6 +248,14 @@ plain-float `!= 0.0` branch the way a Python `if` alone would (see
 `track_element`'s `ANGLE`). `torch.cos`/`torch.sin` are used
 whenever `tilt` is a tensor; `math.cos`/`math.sin` otherwise
 (cheaper, and keeps every existing plain-float call site bit-identical).
+
+### `_bend_exit_drift`
+
+Carry particles from the exit plane of a displaced bend to the nominal exit
+plane: a drift of `ds = (dx cos(tilt) + dy sin(tilt)) sin(angle)` through
+`_canonical_drift`. `tau` changes by `(ds + excess) / beta`, the time of the
+whole path, because the reference particle does not travel it. The Warp ring
+kernel has the same step.
 
 ### `_match_energy_to_centroid`
 

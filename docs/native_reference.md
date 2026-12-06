@@ -100,7 +100,12 @@ transport demonstration.
 uses inline cavities and has no ring-average radiation or IBS.
 
 The ring RF helper returns fractional energy increment
-`(Vrf/E0)*(sin(phi_s+omega_rf*tau_s)-sin(phi_s))`, with `tau_s=tau/c`.
+`(Vrf*sin(phi_s+omega_rf*tau_s)-U0)/E0`, with `tau_s=tau/c`. In the design
+`Vrf*sin(phi_s)=U0`, so this is `(Vrf/E0)*(sin(phi_s+omega_rf*tau_s)-sin(phi_s))`.
+The loss per turn `U0` stays the design value when a fiducial or an RF error
+moves the phase or changes the voltage: the reference particle of a fiducialised
+run still nets zero, and a phase error `e` moves the particle that nets zero to
+`tau_s=-e/omega_rf`.
 In a ramp the phase is the table's, not a balance of the loss: the kick is
 `(Vrf*sin(phase+omega_rf*tau_s)-U0)/E0`, with `U0` the energy loss per turn at
 the instantaneous energy (it scales as `E^4`), and the reference energy rises by the ramp
@@ -170,7 +175,12 @@ Coupled optics needs the eigenmode construction rather than independently
 applying those two-dimensional expressions.
 
 Transverse offsets and rolls sandwich local element transport with coordinate
-translations/rotations. They are not a full pitch/yaw rigid-body bend model.
+translations/rotations. A bend is moved as a rigid body about its entrance:
+its exit frame is turned by the bend angle, so only `cos(angle)` of an offset
+in the bending plane shows in `x` and the particles drift `sin(angle)` times
+the offset to the nominal exit plane (elegant's `dxf` and `dzf`). `TILT` turns
+the downstream frame too, so a dipole roll gives no vertical steering. Pitch,
+yaw, longitudinal offset and elegant's `ETILT` are not modelled.
 Fiducialization preserves the reference-arrival convention across RF models;
 its live-reference acceptance is distinct from testing its internal phase
 algebra. See [errors](modules/tracking/native/errors.md) and

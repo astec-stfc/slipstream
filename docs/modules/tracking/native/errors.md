@@ -66,6 +66,10 @@ Cross-rule `bind` and `sampled` behavior is not implemented.
 for VOLT, Hz for FREQ, elegant's own K1/K2 units) if `fractional=False`;
 a dimensionless fraction of the element's own current value if
 `fractional=True`.
+`DX`, `DY` and `TILT` move a bend as a rigid body about its entrance. `TILT`
+rolls the frame downstream of it too, as elegant's `TILT` does: a roll error
+of a dipole does not steer the beam vertically, and elegant's `ETILT` is not
+modelled (see `elements._misalign`).
 `distribution`: `"gaussian"` (clipped at +/-`cutoff` sigma,
 resampled if outside -- elegant's own `gauss_rn_lim`), `"uniform"`
 (`[-amplitude, +amplitude]`), or `"plus_or_minus"` (exactly
@@ -124,7 +128,9 @@ units `rf_kick`'s own `omega_rf` argument wants. Applied by
 `NativeTracker` as a **fixed** offset added to whatever `Vrf_V`/
 `phi_s`/`omega_rf` it would otherwise use (nominal, or -- during a
 ramp -- that turn's own ramp-scaled values) for the whole realization,
-not re-resolved per turn.
+not re-resolved per turn. The radiation loss per turn that the lumped
+kick subtracts stays the design `U0`, so a phase or voltage error changes
+the energy balance of the reference particle, as in elegant.
 
 ### `FiducialReference`
 
@@ -149,7 +155,9 @@ the beam there, so the bunch centroid of the fiducial pass sees
 `phase_rad` at every cavity.
 
 `t_ref_s` is the mean arrival time at the end of the pass. It refers the
-ring's lumped RF kick, which is applied there, and any cavity or TDC with
+ring's lumped RF kick, which is applied there (the reference particle nets
+zero energy per turn, as with elegant's `RFCA` `FIDUCIAL="tmean"` for a
+cavity at the end of the line), and any cavity or TDC with
 no entry in `element_t_s`. A reference built by hand as
 `FiducialReference(trajectory, t_ref_s)` has no entries and refers
 everything to one time.

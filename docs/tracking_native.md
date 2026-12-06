@@ -252,6 +252,23 @@ margin also increases the cell sizes; a 1 nm absolute pad is added on each side.
 This setting is independent of the cylindrical
 `box_margin` setting.
 
+Accuracy of the Cartesian solver, from `tests/test_space_charge_3d.py`, which compares it with exact fields through
+the Injector's own box fit and solve (including the stretch to the rest frame at `gamma > 1`):
+
+- A uniform ellipsoid has a linear interior field with closed-form slopes. The solver reproduces them within 0.6 %
+  for semi-axes from 1:1:0.3 to 10:1:1 and for `gamma` 1 and 3, so a flat or non-axisymmetric bunch needs no more nodes
+  than a round one: the cell size follows each axis.
+- A Gaussian bunch has an exact field as one smooth integral. The error is second order in the cell size and the same
+  for every aspect ratio tried (1:1:1, 3:1:2, 10:1:3) and for `gamma` 1 and 3. With the default `n_xyz = 32` across a
+  box of +-4 sigma (cell 0.28 sigma), the field in the core is 5 % low and 7.5 % low at the worst of nine probes between
+  0.3 and 2 sigma; with 64 nodes the worst probe is 1.9 % off. CIC deposit, the cell-averaged kernel and CIC gather all
+  smooth the bunch, so the field is low, not high. The cell follows the particle extent, not sigma: a halo or a few outliers
+  that stretch the box to +-6 sigma make the cell 0.42 sigma and the error about twice as large. Raise `n_xyz` when the field
+  itself matters more than run time.
+- The particles must be denser than the mesh. A sample whose spacing exceeds the cell aliases onto the mesh and
+  spoils the weak field along the long axis of a flat bunch by 4-12 %; a direct pair sum over the same particles
+  shows the same deficit, so it is the sample, not the solver.
+
 `smooth_r` and `smooth_z` add binomial smoothing to the deposited charge
 grid. Leave them at zero unless deposition noise is part of the problem being
 studied. `every_step_until` and `subcycle_steps` control how often the space-
