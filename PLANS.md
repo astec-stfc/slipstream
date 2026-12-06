@@ -12,11 +12,12 @@ use case.
 - [x] Transverse wake from a chamber-solver impedance was time-mirrored (#71)
 - [x] Fiducialized cavities were all referred to the end-of-line arrival time (#74)
 - [x] Wake tables from an impedance wrapped the low-frequency part around the FFT window (#73, #79)
+- [x] A displaced bend left at the wrong position and time of flight (#84, #85)
+- [x] The lumped ring RF kick followed a fiducial or RF error with its loss baseline (#86, #87)
 
 ## Validation of existing physics
 
-- [ ] Transverse wakes and fiducialisation against elegant: the wake sign is anchored, and alignment errors of quadrupoles, sextupoles, octupoles
-      and bends have a permanent gate (#22, #84); ring fiducialisation remains
+- [x] Transverse wakes, alignment errors and fiducialisation against elegant, with permanent gates in the validation repository (#22, #84, #86)
 - [ ] Space charge: non-axisymmetric and flat beams, and a reference that is not PIC (#23)
 - [ ] Injector IBS against an external reference, with real-machine convergence (#24)
 - [ ] Every Slipstream change tested automatically from the validation repository
