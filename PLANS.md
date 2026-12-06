@@ -11,7 +11,7 @@ use case.
 
 - [x] Transverse wake from a chamber-solver impedance was time-mirrored (#71)
 - [x] Fiducialized cavities were all referred to the end-of-line arrival time (#74)
-- [ ] Resistive-wall wake from an impedance has a window-length offset (#73)
+- [x] Wake tables from an impedance wrapped the low-frequency part around the FFT window (#73, #79)
 
 ## Validation of existing physics
 
