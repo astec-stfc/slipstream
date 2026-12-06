@@ -103,7 +103,8 @@ def test_an_aligned_bend_agrees_with_the_lab_frame_reference(angle):
 @pytest.mark.parametrize("name", list(ALIGNMENTS))
 def test_a_displaced_bend_leaves_where_the_rigid_body_geometry_says(name, angle):
     """The exit frame of a displaced bend is turned by the bend angle: only part of an offset in the bend plane shows
-    in ``x``, and the particle then drifts to the exit plane. Before the fix ``x`` was off by about ``DX * angle**2 / 2``."""
+    in ``x``, and the particle then drifts to the exit plane. Before the fix ``x`` was off by about
+    ``DX * angle**2 / 2``."""
     dx, dy, tilt = ALIGNMENTS[name]
     for p in BEAM:
         got, want = tracked(*p, angle, dx, dy, tilt), lab_frame(*p, angle, dx, dy, tilt)
