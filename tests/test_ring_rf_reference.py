@@ -52,6 +52,12 @@ def test_a_phase_error_moves_the_particle_that_nets_zero_to_minus_error_over_ome
     assert kick(-error / OMEGA, errors=errors) == pytest.approx(0.0, abs=1e-14)
 
 
+def test_a_frequency_error_changes_the_phase_a_late_particle_sees():
+    errors = [SampledError("D", 0, "FREQ", 1.0e6)]
+    assert kick(0.0, errors=errors) == pytest.approx(0.0, abs=1e-14)
+    assert kick(1.0e-11, errors=errors) == pytest.approx(expected(PHI_S + 2.0 * math.pi * (FREQ_HZ + 1.0e6) * 1.0e-11), rel=1e-12)
+
+
 def test_a_voltage_error_changes_the_energy_balance_of_the_design_particle():
     errors = [SampledError("D", 0, "VOLT", 2.0e4)]
     assert kick(0.0, errors=errors) == pytest.approx(expected(PHI_S, V + 2.0e4), rel=1e-12)  # it was zero
