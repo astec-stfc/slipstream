@@ -100,7 +100,12 @@ transport demonstration.
 uses inline cavities and has no ring-average radiation or IBS.
 
 The ring RF helper returns fractional energy increment
-`(Vrf/E0)*(sin(phi_s+omega_rf*tau_s)-sin(phi_s))`, with `tau_s=tau/c`.
+`(Vrf*sin(phi_s+omega_rf*tau_s)-U0)/E0`, with `tau_s=tau/c`. In the design
+`Vrf*sin(phi_s)=U0`, so this is `(Vrf/E0)*(sin(phi_s+omega_rf*tau_s)-sin(phi_s))`.
+The loss per turn `U0` stays the design value when a fiducial or an RF error
+moves the phase or changes the voltage: the reference particle of a fiducialised
+run still nets zero, and a phase error `e` moves the particle that nets zero to
+`tau_s=-e/omega_rf`.
 In a ramp the phase is the table's, not a balance of the loss: the kick is
 `(Vrf*sin(phase+omega_rf*tau_s)-U0)/E0`, with `U0` the energy loss per turn at
 the instantaneous energy (it scales as `E^4`), and the reference energy rises by the ramp

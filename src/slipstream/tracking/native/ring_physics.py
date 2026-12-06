@@ -23,9 +23,10 @@ def rf_kick(
 ) -> torch.Tensor:
     """Return the fractional-energy kick from the main RF cavity.
 
-    The kick is ``(V sin(phi + omega tau) - U0) / E0``.  With ``U0_eV`` omitted the radiation loss is ``V sin(phi_s)``, which
-    is how a fixed-energy ring balances it (``phi_s`` is derived from ``U0``).  A ramp's phase is a table value, not that
-    balance, so ramped tracking passes the energy loss per turn ``U0_eV`` itself."""
+    The kick is ``(V sin(phi + omega tau) - U0) / E0``.  With ``U0_eV`` omitted the radiation loss is ``V sin(phi_s)`` of the
+    arguments given, which is how a fixed-energy ring balances it (``phi_s`` is derived from ``U0``): when ``phi_s`` or ``Vrf_V``
+    is a shifted value (a fiducial or an RF error), pass the design ``U0_eV``, as ``NativeTracker`` does.  A ramp's phase is a
+    table value, not that balance, so ramped tracking passes the energy loss per turn ``U0_eV`` itself."""
     Vrf_V = params.Vrf_V if Vrf_V is None else Vrf_V
     omega_rf = params.omega_rf if omega_rf is None else omega_rf
     phi_s = params.phi_s if phi_s is None else phi_s

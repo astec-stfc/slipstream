@@ -258,7 +258,10 @@ def _rf_and_damping(
     if skip_rf_kick:
         delta_kicked = particles6[..., 5]
     else:
-        delta_kicked = particles6[..., 5] + rf_kick(tau_s, params, Vrf_eff_V, omega_rf_eff, phi_s_eff, E0_eff_eV, U0_eff_eV)
+        # A fiducial or an RF error moves the phase of the cavity, not what the ring radiates: the loss is the design one.
+        overridden = Vrf_eff_V is not None or omega_rf_eff is not None or phi_s_eff is not None
+        U0_kick = params.U0_eV if U0_eff_eV is None and overridden else U0_eff_eV
+        delta_kicked = particles6[..., 5] + rf_kick(tau_s, params, Vrf_eff_V, omega_rf_eff, phi_s_eff, E0_eff_eV, U0_kick)
     if wake is not None:
         delta_kicked = delta_kicked - wake.voltage_at(tau_s, charge_per_particle_C) / E0_for_wake
     delta = damping_excitation(
