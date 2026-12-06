@@ -15,8 +15,8 @@ use case.
 
 ## Validation of existing physics
 
-- [ ] Transverse wakes and fiducialisation against elegant: the wake sign is anchored; bend and sextupole alignment, ring fiducialisation and a
-      permanent gate remain (#22)
+- [ ] Transverse wakes and fiducialisation against elegant: the wake sign is anchored, and alignment errors of quadrupoles, sextupoles, octupoles
+      and bends have a permanent gate (#22, #84); ring fiducialisation remains
 - [ ] Space charge: non-axisymmetric and flat beams, and a reference that is not PIC (#23)
 - [ ] Injector IBS against an external reference, with real-machine convergence (#24)
 - [ ] Every Slipstream change tested automatically from the validation repository

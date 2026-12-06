@@ -20,6 +20,9 @@ ELEMENTS = {
     "bend": ElementSpec("B", "bend", 1.0, angle=0.2, e1=0.1, e2=0.1, hgap=0.02),
     "combined_bend": ElementSpec("BQ", "bend", 1.0, angle=0.2, k1=0.4, k2=3.0),
     "misaligned_quad": ElementSpec("QM", "quad", 0.3, k1=-1.5, dx=1e-4, dy=-2e-4, tilt=2e-3),
+    "misaligned_bend": ElementSpec("BM", "bend", 1.0, angle=0.2, e1=0.1, e2=0.1, hgap=0.02,
+                                   dx=1e-3, dy=-5e-4, tilt=0.3),
+    "displaced_negative_bend": ElementSpec("BN", "bend", 0.8, angle=-0.3, k1=0.4, dx=-2e-3),
 }
 
 

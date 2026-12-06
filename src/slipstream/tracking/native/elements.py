@@ -286,11 +286,24 @@ def _edge_kick(
     return x, px_new, y, py_new
 
 
+def _in_plane_offset(
+    dx: float | torch.Tensor, dy: float | torch.Tensor, tilt: float | torch.Tensor,
+) -> float | torch.Tensor:
+    """The part of the offset ``(dx, dy)`` along the bending plane of a bend rolled by ``tilt``."""
+    if isinstance(tilt, torch.Tensor):
+        return dx * torch.cos(tilt) + dy * torch.sin(tilt)
+    return dx * math.cos(tilt) + dy * math.sin(tilt)
+
+
 def _misalign(
     x: torch.Tensor, px: torch.Tensor, y: torch.Tensor, py: torch.Tensor,
-    dx: float | torch.Tensor, dy: float | torch.Tensor, tilt: float | torch.Tensor, entering: bool,
+    dx: float | torch.Tensor, dy: float | torch.Tensor, tilt: float | torch.Tensor, entering: bool, angle: float = 0.0,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
-    """Compute misalign; see the module documentation for details."""
+    """Move the coordinates into the frame of an element offset by ``(dx, dy)`` and rolled by ``tilt``, or out of it.
+
+    A bend of ``angle`` leaves in a frame turned by ``angle`` about the vertical axis of the magnet, so on leaving only
+    ``cos(angle)`` of the offset in the bending plane shows in the coordinates; the rest is a displacement along the
+    beam, which :func:`_bend_exit_drift` applies."""
     offset = isinstance(dx, torch.Tensor) or isinstance(dy, torch.Tensor) or dx != 0.0 or dy != 0.0
     rotate = isinstance(tilt, torch.Tensor) or tilt != 0.0
     if rotate:
@@ -303,6 +316,10 @@ def _misalign(
             x, y = x * cos_t + y * sin_t, -x * sin_t + y * cos_t
             px, py = px * cos_t + py * sin_t, -px * sin_t + py * cos_t
     else:
+        if offset and angle != 0.0:
+            lost = 2.0 * math.sin(angle / 2.0) ** 2 * _in_plane_offset(dx, dy, tilt)  # (1 - cos(angle)) times it
+            dx = dx - lost * (cos_t if rotate else 1.0)
+            dy = dy - lost * (sin_t if rotate else 0.0)
         if rotate:
             sin_t = -sin_t
             x, y = x * cos_t + y * sin_t, -x * sin_t + y * cos_t
@@ -310,6 +327,22 @@ def _misalign(
         if offset:
             x, y = x + dx, y + dy
     return x, px, y, py
+
+
+def _bend_exit_drift(
+    x: torch.Tensor, px: torch.Tensor, y: torch.Tensor, py: torch.Tensor, tau: torch.Tensor, delta: torch.Tensor,
+    dx: float | torch.Tensor, dy: float | torch.Tensor, tilt: float | torch.Tensor, angle: float,
+    energy_eV: float | torch.Tensor, mc2_eV: float | torch.Tensor,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Carry particles from the exit plane of a displaced bend to the nominal exit plane.
+
+    The exit plane of a bend moved by ``(dx, dy)`` lies ``sin(angle)`` times its offset in the bending plane ahead of
+    (behind, for a negative offset) the nominal one. The drift of that length takes the time of its whole path: the
+    reference particle does not travel it. The bend itself added the opposite path, so that the time of flight
+    between the nominal planes changes only to second order."""
+    ds = _in_plane_offset(dx, dy, tilt) * math.sin(angle)
+    x, px, y, py, excess = _canonical_drift(x, px, y, py, delta, ds, 0.0)
+    return x, px, y, py, tau + (ds + excess) / _beta_of(delta, energy_eV, mc2_eV)
 
 
 def _beta_of(delta: torch.Tensor, energy_eV: float | torch.Tensor, mc2_eV: float | torch.Tensor) -> torch.Tensor:
@@ -635,7 +668,9 @@ def track_element(
         x, px, y, py = _edge_kick(x, px, y, py, delta, h, e2, hgap, fint, edge_order, 1, k1)
 
     if misaligned:
-        x, px, y, py = _misalign(x, px, y, py, dx, dy, tilt, entering=False)
+        x, px, y, py = _misalign(x, px, y, py, dx, dy, tilt, entering=False, angle=angle)
+        if angle != 0.0 and (isinstance(dx, torch.Tensor) or isinstance(dy, torch.Tensor) or dx != 0.0 or dy != 0.0):
+            x, px, y, py, tau = _bend_exit_drift(x, px, y, py, tau, delta, dx, dy, tilt, angle, energy_eV, mc2_eV)
 
     return torch.stack([x, px, y, py, tau, delta], dim=-1)
 
