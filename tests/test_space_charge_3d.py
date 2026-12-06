@@ -5,6 +5,7 @@ longitudinal field reduced by 1/gamma^2, B = beta z x E / c) and a point charge 
 Probes are zero-charge particles, so they sample the field without adding to it. The last tests take non-axisymmetric
 and flat bunches (uniform ellipsoids, Gaussians) through the Injector's own box fit and solve, against their exact fields.
 """
+import functools
 import math
 
 import pytest
@@ -91,14 +92,15 @@ def test_cathode_image_charge_matches_the_closed_form():
 # over the same particles gives the same deficit, so it is the sample, not the solver).
 
 MESH = 32  # the default SpaceChargeSettings.n_xyz
-BOX = 1.0 + 2 * 0.05  # the production box is the particle extent plus box_padding_3d on each side
+PADDING = 0.05  # box_padding_3d, the default, set explicitly below
+BOX = 1.0 + 2 * PADDING  # the production box is the particle extent plus the padding on each side
 
 
 def solve_in_production_path(x, y, z, q, gamma, mesh=MESH):
     """Lab-frame (Ex, Ey, Ez) at the particles, through the Injector's own box fit, stretch and solve."""
     zero = torch.zeros_like(x)
     uz = torch.full_like(x, C_LIGHT * math.sqrt(gamma**2 - 1))
-    settings = SpaceChargeSettings(geometry="3d", cathode_image=False, n_xyz=[mesh] * 3)
+    settings = SpaceChargeSettings(geometry="3d", cathode_image=False, n_xyz=[mesh] * 3, box_padding_3d=PADDING)
     return _compute_space_charge_3d(x, y, z, q, zero, zero, uz, "cpu", F64, {}, settings, -1e3)[:3]
 
 
@@ -131,7 +133,7 @@ def uniform_ellipsoid(a, spacing):
 # the rest-frame box is stretched in z, which also makes it flatter or rounder.
 ELLIPSOIDS = [
     ((1, 1, 1), 1.0), ((3, 1, 1), 1.0), ((1, 1, 3), 1.0), ((1, 1, 0.3), 1.0), ((10, 1, 1), 1.0),
-    ((1, 1, 1), 3.0), ((10, 1, 1), 3.0), ((10, 3, 1), 3.0), ((1, 1, 0.3), 3.0),
+    ((1, 1, 1), 3.0), ((10, 1, 1), 3.0), ((5, 3, 1), 3.0), ((1, 1, 0.3), 3.0),
 ]
 
 
@@ -139,7 +141,9 @@ ELLIPSOIDS = [
 def test_uniform_ellipsoid_has_its_exact_linear_field_at_any_aspect_ratio(semi_axes_mm, gamma):
     a = [v * 1e-3 for v in semi_axes_mm]
     rest = [a[0], a[1], gamma * a[2]]  # the solve is in the rest frame, where z is stretched by gamma
-    spacing = 0.6 * BOX * min(rest) * 2 / (MESH - 1)  # 0.6 of the thinnest mesh cell
+    # Particles and box are stretched alike, so the mesh cell, in lab units, is 2 BOX a_i / (MESH - 1) at any gamma:
+    # the lattice spacing is 0.6 of the thinnest one.
+    spacing = 0.6 * BOX * min(a) * 2 / (MESH - 1)
     x, y, z, q = uniform_ellipsoid(a, spacing)
     exact = ellipsoid_slopes(rest)
     exact = [gamma * exact[0], gamma * exact[1], gamma * exact[2]]  # E_x = gamma E'_x, E_z = E'_z, z' = gamma z
@@ -147,8 +151,8 @@ def test_uniform_ellipsoid_has_its_exact_linear_field_at_any_aspect_ratio(semi_a
     inner = (x / a[0]) ** 2 + (y / a[1]) ** 2 + (z / a[2]) ** 2 <= 0.25  # keep clear of the surface
     for coordinate, field, slope in zip((x, y, z), fields, exact):
         c, e = coordinate[inner], field[inner]
-        assert (c * e).sum().item() / (c * c).sum().item() == pytest.approx(slope, rel=0.01)  # measured <= 0.3 %
-        assert ((e - slope * c) ** 2).mean().sqrt().item() < 0.02 * slope * c.abs().max().item()  # measured <= 0.8 %
+        assert (c * e).sum().item() / (c * c).sum().item() == pytest.approx(slope, rel=0.01)  # measured <= 0.6 %
+        assert ((e - slope * c) ** 2).mean().sqrt().item() < 0.02 * slope * c.abs().max().item()  # measured <= 0.6 %
 
 
 def gaussian_field(sigma, point):
@@ -187,8 +191,11 @@ def gaussian_lattice(sigma, n, cut=4.0):
 PROBES = [(1, 0, 0), (0, 1, 0), (0, 0, 1), (1.2, 0.7, -0.9), (-0.5, 1.5, 0.5), (2, 0, 0), (0, 2, 0), (0, 0, 2), (0.3, 0.3, 0.3)]
 
 
+@functools.lru_cache(maxsize=None)
 def gaussian_field_error(sigma_mm, gamma, mesh):
-    """Largest |E - E_exact| / |E_exact| over PROBES; lab sigmas, mesh nodes per axis."""
+    """``(worst, core)`` for lab sigmas and mesh nodes per axis. ``worst`` is the largest |E - E_exact| / |E_exact| over
+    PROBES (the probes on an axis carry only that axis' component, so the weak long-axis field of a flat bunch is
+    judged on its own); ``core`` is the mean of E . E_exact / |E_exact|^2 - 1 over the three probes at 1 sigma on an axis."""
     sigma = [v * 1e-3 for v in sigma_mm]
     n = math.ceil((mesh - 1) / (0.4 * BOX)) + 1  # lattice spacing 0.4 of a mesh cell (the box is 8 sigma + padding)
     x, y, z, q = gaussian_lattice(sigma, n)
@@ -197,23 +204,35 @@ def gaussian_field_error(sigma_mm, gamma, mesh):
     fields = solve_in_production_path(torch.cat([x, probes[:, 0]]), torch.cat([y, probes[:, 1]]),
                                       torch.cat([z, probes[:, 2]]), torch.cat([q, torch.zeros(len(PROBES), dtype=F64)]),
                                       gamma, mesh)
-    worst = 0.0
+    worst, core = 0.0, 0.0
     for row, probe in enumerate(probes.tolist()):
         exact = gaussian_field([sigma[0], sigma[1], gamma * sigma[2]], [probe[0], probe[1], gamma * probe[2]])
         exact = torch.tensor([gamma * exact[0], gamma * exact[1], exact[2]], dtype=F64)  # E_x = gamma E'_x, E_z = E'_z
         got = torch.stack([f[count + row] for f in fields])
         worst = max(worst, ((got - exact).norm() / exact.norm()).item())
-    return worst
+        if row < 3:
+            core += ((got @ exact) / (exact @ exact) - 1).item() / 3
+    return worst, core
 
 
-@pytest.mark.parametrize("sigma_mm", [(1, 1, 1), (3, 1, 2), (10, 1, 3)])
+SIGMAS = [(1, 1, 1), (3, 1, 2), (10, 1, 3)]
+
+
+@pytest.mark.parametrize("sigma_mm", SIGMAS)
 @pytest.mark.parametrize("gamma", [1.0, 3.0])
 def test_gaussian_bunch_field_is_exact_to_the_mesh_resolution_at_any_aspect_ratio(sigma_mm, gamma):
-    coarse = gaussian_field_error(sigma_mm, gamma, MESH)
-    fine = gaussian_field_error(sigma_mm, gamma, 2 * MESH)
+    (coarse, core), (fine, _) = gaussian_field_error(sigma_mm, gamma, MESH), gaussian_field_error(sigma_mm, gamma, 2 * MESH)
     # The cell is 0.28 sigma on 32 nodes across a +-4 sigma box; CIC and the cell-averaged kernel smooth the bunch, so
-    # the field comes out low (5 % in the core, 7.2-7.5 % at the worst probe). Measured: 1.8-1.9 % on 64 nodes, and the
-    # same numbers for every aspect ratio and gamma.
+    # the field comes out low (5 % in the core, 7.2-7.5 % at the worst probe). Measured: 1.8-1.9 % on 64 nodes.
+    assert -0.07 < core < -0.03
     assert coarse < 0.085
     assert fine < 0.025
     assert 3.0 < coarse / fine < 5.0  # second order in the cell size (4)
+
+
+@pytest.mark.parametrize("gamma", [1.0, 3.0])
+def test_gaussian_bunch_error_does_not_depend_on_the_aspect_ratio(gamma):
+    worst = [gaussian_field_error(sigma, gamma, MESH)[0] for sigma in SIGMAS]
+    core = [gaussian_field_error(sigma, gamma, MESH)[1] for sigma in SIGMAS]
+    assert max(worst) - min(worst) < 0.005  # measured 0.3 percentage points
+    assert max(core) - min(core) < 0.005  # measured 0.1
