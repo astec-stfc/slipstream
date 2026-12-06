@@ -18,7 +18,8 @@ use case.
 ## Validation of existing physics
 
 - [x] Transverse wakes, alignment errors and fiducialisation against elegant, with permanent gates in the validation repository (#22, #84, #86)
-- [ ] Space charge: non-axisymmetric and flat beams, and a reference that is not PIC (#23)
+- [x] Space charge: non-axisymmetric and flat beams against exact ellipsoid and Gaussian fields (#23, #88)
+- [ ] Space charge: a flat beam against ASTRA, and a drift reference that is not PIC (#23)
 - [ ] Injector IBS against an external reference, with real-machine convergence (#24)
 - [ ] Every Slipstream change tested automatically from the validation repository
       ([slipstream-validation#14](https://github.com/astec-stfc/slipstream-validation/issues/14))

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Test the Cartesian space-charge solver against the exact fields of uniform ellipsoids and Gaussian bunches, at aspect ratios up to 10:1 and `gamma` 1 and 3; with the default 32 nodes the Gaussian core field is 5 % low, second order in the cell size (#23, #88).
 - Fix the lumped ring RF kick (`NativeTracker(rf="lumped")`): `fiducial=` and RF `PHASE` and `VOLT` errors shifted the radiation-loss baseline with the phase, so a fiducial had almost no effect and a phase error was cancelled; the loss is now the design `U0`. Results of lumped runs with a fiducial or RF errors change (#86, #22).
 - Fix the exit of a displaced bend: `DX` (and `DY` of a bend rolled by 90 degrees) left `x` off by `offset * angle^2 / 2` and the time of flight off by `offset * sin(angle)`; results with bend alignment errors change, in the Warp ring kernel too (#84, #85, #22).
 
