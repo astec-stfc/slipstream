@@ -18,8 +18,9 @@ Dipole wake voltage is a convolution against charge-weighted transverse offset r
   1 mm and a witness on axis 0.5, 2 or 7.5 ps behind, x and y. `ZTRANSVERSE` resonator (100 GHz, Q = 2, 1 MΩ/m,
   `dt` = 20 fs, 2^16 points, `INTERPOLATE=1`, 3 µm probe) agrees within 0.4 %. `TRWAKE` table
   (`2e16 (t/1 ps) exp(-t/1 ps)` V/C/m, 10 fs steps, `INTERPOLATE=1`) agrees to the six printed digits.
-- A resistive-wall impedance diverges as `1/√f`, and the FFT window then leaves a constant offset in `W` that falls as
-  `1/√(n_points·dt)`. Use a window much longer than the times of interest and check convergence.
+- A resistive-wall impedance diverges as `1/√f`. The lowest frequencies are integrated directly (see
+  [shortrange](shortrange.md)), so the window does not need to be much longer than the times of interest. `Z` is zero below
+  the table's first frequency `f_min`; for `1/√f` this leaves a relative error of about `2√(f_min·t)` at time `t`.
 - Convert tau from metres to seconds at the native boundary.
 
 ### `Model and numerical conventions`

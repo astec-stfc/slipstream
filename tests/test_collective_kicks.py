@@ -215,7 +215,8 @@ def test_free_space_lsc_cuda_graph_survives_many_other_grid_settings():
         kick(512 + 8 * i, 32 + i)
     # fill whatever was freed
     junk = [torch.full((size,), 1e30, dtype=F64, device="cuda") for size in (257, 513, 514, 1025, 1026) for _ in range(40)]
-    torch.testing.assert_close(kick(512, 32), first, rtol=1e-12, atol=0)
+    # atol: GPU sums are not bit-reproducible (about 1e-15 of the peak), which exceeds rtol where the kick crosses zero
+    torch.testing.assert_close(kick(512, 32), first, rtol=1e-12, atol=1e-14 * float(first.abs().max()))
     assert junk
 
 

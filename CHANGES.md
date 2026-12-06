@@ -1,5 +1,12 @@
 # Changes
 
+## 1.2.1
+
+Wake tables built from an impedance change; rebuild any you saved and recheck numbers that came from them.
+
+- Fix wake tables from impedances: the FFT window no longer wraps the low-frequency part around, which made the default grid badly wrong for a resistive wall; rebuild saved tables (#73, #79).
+- Give the CUDA graph replay test of the linac LSC kick an absolute tolerance floor, so round-off no longer fails it (#81).
+
 ## 1.2.0
 
 Several of these fixes change results; compare with 1.1.0 before reusing stored numbers.

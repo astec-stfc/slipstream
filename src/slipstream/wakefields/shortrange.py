@@ -19,24 +19,50 @@ def wake_potential_from_impedance(
     dt: float = 2e-15,
     n_points: int = 1 << 15,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Return (t [s], W [V/C]), t centered on 0, for a Gaussian probe bunch."""
+    """Return (t [s], W [V/C]), t centered on 0, for a Gaussian probe bunch. ``Z`` is linear between the table's
+    frequencies and zero outside them. A share of the spectrum below ``8 / (n_points * dt)``, all of it at zero
+    frequency, is integrated directly, so a slowly decaying tail does not wrap around the window."""
     sigma_t = sigma_s_m / C_LIGHT
+    window = n_points * dt
+    f_low = 8.0 / window
 
+    def spectrum(f):  # Z(f) times the probe's spectrum, f >= 0
+        re_i = np.interp(f, impedance.freq_Hz, impedance.ReZ_ohm, left=0.0, right=0.0)
+        im_i = np.interp(f, impedance.freq_Hz, impedance.ImZ_ohm, left=0.0, right=0.0)
+        return (re_i + 1j * im_i) * np.exp(-0.5 * (2 * np.pi * f * sigma_t) ** 2)
+
+    def low_share(f):  # 1 at f = 0, falling smoothly to 0 at f_low
+        return np.where(f < f_low, np.cos(0.5 * np.pi * f / f_low) ** 4, 0.0)
+
+    # above the low band: inverse FFT
     f_fft = np.fft.fftfreq(n_points, d=dt)
     af = np.abs(f_fft)
-    re_i = np.interp(af, impedance.freq_Hz, impedance.ReZ_ohm, left=0.0, right=0.0)
-    im_i = np.interp(af, impedance.freq_Hz, impedance.ImZ_ohm, left=0.0, right=0.0)
-    Z = re_i + 1j * im_i
+    Z = spectrum(af) * (1.0 - low_share(af))
     Z = np.where(f_fft < 0, np.conj(Z), Z)
+    W = np.fft.ifft(Z).real / dt
 
-    omega = 2 * np.pi * f_fft
-    lam = np.exp(-0.5 * (omega * sigma_t) ** 2)
-
-    W = np.fft.ifft(Z * lam) / dt
-    W = W.real
+    # the low band: trapezoidal integral over the table's own frequencies, filled in towards f = 0 where Z may diverge
+    table = np.asarray(impedance.freq_Hz, dtype=np.float64)
+    steps = np.concatenate([np.nextafter(table[:1], -np.inf), np.nextafter(table[-1:], np.inf)])  # Z is zero outside
+    f = np.union1d(f_low * np.linspace(0.0, 1.0, 1025) ** 2, np.concatenate([table, steps]).clip(0.0, f_low))
+    weight = np.zeros_like(f)
+    weight[:-1] += 0.5 * np.diff(f)
+    weight[1:] += 0.5 * np.diff(f)
+    # share each point between its neighbours on a uniform grid, so that the cost below does not grow with the table
+    node = np.linspace(0.0, f_low, 4097)
+    x = f / node[1]
+    j = np.minimum(x.astype(np.int64), len(node) - 2)
+    value = spectrum(f) * low_share(f) * weight
+    c = np.zeros(len(node), dtype=np.complex128)
+    np.add.at(c, j, value * (1.0 - (x - j)))
+    np.add.at(c, j + 1, value * (x - j))
+    # the band is smooth in t (at most 8 oscillations across the window): evaluate on a coarse grid and interpolate
+    t_coarse = np.linspace(-window / 2, window / 2, 4097)
+    low = np.array([2.0 * (np.exp(2j * np.pi * s * node) @ c).real for s in t_coarse])
 
     t = np.arange(n_points) * dt
-    t = np.where(t >= n_points * dt / 2, t - n_points * dt, t)
+    t = np.where(t >= window / 2, t - window, t)
+    W = W + np.interp(t, t_coarse, low)
     order = np.argsort(t)
     return t[order], W[order]
 
