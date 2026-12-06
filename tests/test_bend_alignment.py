@@ -120,3 +120,17 @@ def test_moving_a_bend_does_not_change_the_time_of_flight_to_first_order(angle):
     path_change = lab_frame(*p, angle, 1e-3, 0.0, 0.0)[4] - lab_frame(*p, angle, 0.0, 0.0, 0.0)[4]
     assert (moved - still) * BETA0 == pytest.approx(path_change, abs=1e-9)
     assert abs(moved - still) < 1e-8  # it was 1e-3 * sin(angle), about 1e-4 m
+
+
+@pytest.mark.parametrize("angle", [0.1, -0.4])
+@pytest.mark.parametrize("name", list(ALIGNMENTS))
+def test_the_time_of_flight_change_is_the_path_change_of_the_rigid_body_geometry(name, angle):
+    """For every particle, off axis and off momentum too: the change that the alignment makes to the time of flight is the
+    change of the lab-frame path divided by the particle's own velocity."""
+    dx, dy, tilt = ALIGNMENTS[name]
+    for p in BEAM:
+        p_over_mc = (1.0 + p[4]) * BG0
+        beta = p_over_mc / math.hypot(1.0, p_over_mc)
+        moved = tracked(*p, angle, dx, dy, tilt)[4] - tracked(*p, angle, 0.0, 0.0, 0.0)[4]
+        path_change = lab_frame(*p, angle, dx, dy, tilt)[4] - lab_frame(*p, angle, 0.0, 0.0, 0.0)[4]
+        assert moved * beta == pytest.approx(path_change, abs=1e-9)
