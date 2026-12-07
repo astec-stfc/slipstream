@@ -1,4 +1,4 @@
-"""Stores round/flat chamber geometry, section length and material layers. See
+"""Stores round chamber geometry, section length and material layers. See
 docs/modules/wakefields/chambers.md."""
 from __future__ import annotations
 
@@ -11,14 +11,6 @@ import numpy as np
 class RoundChamber:
     name: str
     radius_m: float
-    length_m: float
-    layers: list[tuple]
-
-
-@dataclass
-class FlatChamber:
-    name: str
-    half_gap_m: float
     length_m: float
     layers: list[tuple]
 
@@ -71,4 +63,4 @@ class FreqScan:
         return np.unique(freq)
 
 
-__all__ = ["FlatChamber", "FreqScan", "RoundChamber", "layer_fields"]
+__all__ = ["FreqScan", "RoundChamber", "layer_fields"]

@@ -4,19 +4,18 @@
 
 ## Physics
 
-Builds longitudinal resistive-wall impedance from shared named materials and chamber sections. Round sections use multilayer matching; flat sections use a Yokoya correction to the equivalent round chamber at the smaller half-aperture.
+Builds longitudinal resistive-wall impedance from shared named materials and chamber sections. Round sections use multilayer matching; flat sections are approximated by the round chamber of the smaller half-aperture.
 
 ### Limits and conventions
 
 - The aperture aggregation API is longitudinal-only.
-- Yokoya flat geometry is an approximation; the standalone full flat solver is parked.
+- Flat geometry is an approximation: there is no flat-chamber solver.
 
 ### `Model and numerical conventions`
 
-Round apertures use multilayer field matching. Flat apertures use a Yokoya
-elliptic form factor on the equivalent round chamber with radius equal to
-the smaller half-aperture. The full flat solver is numerically unreliable
-and is not used by this aggregation API.
+Round apertures use multilayer field matching. A flat aperture uses the
+round chamber with radius equal to the smaller half-aperture (longitudinal
+form factor one).
 
 Materials are resolved by name when impedance is computed. Editing
 `Apertures.materials[name]` updates every section sharing that material.
@@ -62,5 +61,5 @@ how `resonators.yaml` sits alongside, not inside, `lattice.yaml`.
 
 Zlong(f) for one named aperture (its full `count`-repeated
 length, or the Default aperture's residual length) -- round
-chambers exactly, flat chambers via the Yokoya approximation
-(model description).
+chambers exactly, flat chambers as the round pipe of the smaller
+half-aperture.

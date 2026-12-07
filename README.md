@@ -168,4 +168,5 @@ the workflow, checks and code standards before opening a pull request.
 
 ## Licence
 
-Slipstream is released under the [Apache License 2.0](LICENSE).
+Slipstream is released under the [Apache License 2.0](LICENSE). Some tracking
+routines are derived from elegant; see [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES).

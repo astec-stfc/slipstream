@@ -1,8 +1,7 @@
 """Ring impedance built from named materials and chamber sections (``lattice.apertures``).
 
 The impedance of a resistive pipe is proportional to its length, so a ring cut into sections of one kind equals one pipe of
-the whole circumference; a flat chamber's longitudinal impedance is that of the round pipe of its smaller half-aperture
-(the Yokoya longitudinal factor is one).
+the whole circumference; a flat chamber's longitudinal impedance is that of the round pipe of its smaller half-aperture.
 """
 import numpy as np
 import pytest

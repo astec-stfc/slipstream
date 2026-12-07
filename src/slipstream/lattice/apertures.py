@@ -11,7 +11,6 @@ import yaml
 from ..wakefields.impedance import Impedance
 from ..wakefields.chambers import RoundChamber
 from ..wakefields.multilayer.round import round_chamber_impedance
-from ..wakefields.multilayer.yokoya import yokoya_elliptic_factors
 
 _SHAPES = ("round", "flat")
 
@@ -135,8 +134,8 @@ class Apertures:
 
     def aperture_impedance(self, aperture_name: str, freq_Hz: np.ndarray, gamma: float, circumference_m: float) -> Impedance:
         """Zlong(f) for one named aperture (its full ``count``-repeated length, or the Default
-        aperture's residual length) -- round chambers exactly, flat chambers via the Yokoya
-        approximation (module docstring)."""
+        aperture's residual length) -- round chambers exactly, flat chambers approximated by the
+        round pipe of the smaller half-aperture (module documentation)."""
         aperture = self.apertures[aperture_name]
         chamber = RoundChamber(
             name=aperture_name,
@@ -146,13 +145,7 @@ class Apertures:
             length_m=self.total_length_m(aperture_name, circumference_m),
             layers=self.resolved_layers(aperture_name),
         )
-        Z = round_chamber_impedance(chamber, freq_Hz, gamma)
-        if aperture.shape == "round":
-            return Z
-        small = min(aperture.horizontal_half_aperture_m, aperture.vertical_half_aperture_m)
-        large = max(aperture.horizontal_half_aperture_m, aperture.vertical_half_aperture_m)
-        yoklong, *_ = yokoya_elliptic_factors(small, large)
-        return Impedance(Z.freq_Hz, Z.ReZ_ohm * yoklong, Z.ImZ_ohm * yoklong)
+        return round_chamber_impedance(chamber, freq_Hz, gamma)
 
     def impedance(self, freq_Hz: np.ndarray, gamma: float, circumference_m: float) -> Impedance:
         """Sum of every aperture's Zlong (including Default) -- the total
