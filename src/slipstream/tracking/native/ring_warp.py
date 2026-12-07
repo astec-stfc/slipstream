@@ -205,6 +205,7 @@ if wk._HAVE_WARP:
                 t = wk.wp.tan(e1[e])
                 xp = xp + hd * t * x0
                 yp = yp - hd * wk.wp.tan(e1[e] - psi) * y0
+                # Derived from elegant csbend.c (second-order edge map), modified. See THIRD_PARTY_NOTICES.
                 if edge_order[e] >= 2:
                     sec2 = one / (ce * ce)
                     t2 = t * t
@@ -302,6 +303,7 @@ if wk._HAVE_WARP:
                 t = wk.wp.tan(e2[e])
                 xp = xp + hd * t * x0
                 yp = yp - hd * wk.wp.tan(e2[e] - psi) * y0
+                # Derived from elegant csbend.c (second-order edge map), modified. See THIRD_PARTY_NOTICES.
                 if edge_order[e] >= 2:
                     sec2 = one / (ce * ce)
                     t2 = t * t
