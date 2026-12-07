@@ -106,6 +106,7 @@ class LinearMap(NamedTuple):
     image: torch.Tensor  # (6,) full transport of ``origin`` to the exit
 
     def __call__(self, state: torch.Tensor) -> torch.Tensor:
+        state = state.to(self.M.device, self.M.dtype)  # as RingMap.track
         return self.image + (state - self.origin) @ self.M.T
 
 
@@ -117,7 +118,10 @@ def linear_map(
     ``origin`` is the canonical ``(6,)`` entrance state to expand about (default zero). The neglected terms are
     second order in ``state - origin``: no chromaticity, detuning, aperture or losses.
     ``create_graph=True`` keeps ``M`` and ``image`` differentiable in the ring's tensor strengths."""
+    device = ring.device
     if ring.double_single:
+        if create_graph:
+            raise ValueError("create_graph needs a ring without double_single, which keeps no strength gradients")
         ring = ring.float64_reference()
     n = len(ring.params)
     stop = n if stop is None else stop
@@ -128,12 +132,11 @@ def linear_map(
     origin = torch.as_tensor([0.0] * 6 if origin is None else origin, dtype=ring.dtype, device=ring.device)
     if origin.shape != (6,):
         raise ValueError(f"origin must have shape (6,), got {tuple(origin.shape)}")
-    if not create_graph:
-        origin = origin.detach()
+    origin = (origin if create_graph else origin.detach()).clone()  # never share the caller's storage
     M = _jacobian(section, origin, create_graph)
     with torch.set_grad_enabled(create_graph):
         image = section.turn(origin, eager=True)
-    return LinearMap(M, origin, image)
+    return LinearMap(M.to(device), origin.to(device), image.to(device))
 
 
 class CoupledOptics(NamedTuple):

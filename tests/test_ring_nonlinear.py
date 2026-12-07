@@ -96,10 +96,26 @@ def test_linear_map_rejects_bad_arguments(kwargs):
         nl.linear_map(fodo(), **kwargs)
 
 
-def test_linear_map_of_double_single_ring_is_float64():
+@pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.skipif(
+    not torch.cuda.is_available(), reason="requires CUDA"))])
+def test_linear_map_of_double_single_ring_is_float64_on_the_ring_device(device):
     ref = fodo()
-    ds = RingMap(ref.specs, 3e9, device="cpu", n_kicks=4, double_single=True)
-    torch.testing.assert_close(nl.linear_map(ds).M, nl.linear_map(ref).M, rtol=0, atol=1e-14)
+    ds = RingMap(ref.specs, 3e9, device=device, n_kicks=4, double_single=True)
+    lm = nl.linear_map(ds)
+    assert lm.M.device.type == lm.origin.device.type == lm.image.device.type == device
+    torch.testing.assert_close(lm.M.cpu(), nl.linear_map(ref).M, rtol=0, atol=1e-14)
+    with pytest.raises(ValueError, match="create_graph"):
+        nl.linear_map(ds, create_graph=True)
+
+
+def test_linear_map_is_a_snapshot_and_returns_its_own_dtype():
+    origin = torch.zeros(6, dtype=torch.float64)
+    lm = nl.linear_map(fodo(), origin=origin)
+    origin[0] = 1e-3
+    assert lm.origin[0] == 0
+    assert lm(torch.zeros(3, 6, dtype=torch.float32)).dtype == torch.float64
+    narrow = nl.LinearMap(*(v.float() for v in lm))
+    assert narrow(torch.zeros(3, 6, dtype=torch.float64)).dtype == torch.float32
 
 
 def test_naff_batched_frequency_and_gradient():

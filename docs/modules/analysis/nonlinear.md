@@ -93,7 +93,7 @@ instead of tracking every element.
 orbit = nl.closed_orbit(ring)
 one_turn = nl.linear_map(ring, origin=orbit)
 for _ in range(1000):
-    state = one_turn(state)  # (..., 6), same device as the ring
+    state = one_turn(state)  # (..., 6); converted to the map's device and dtype
 ```
 
 The result is `image + M (state - origin)`, in canonical
@@ -103,7 +103,8 @@ the closed orbit for a ring with corrector kicks or misalignments. To chain two
 sections, expand the second about the `image` of the first. The map is a
 snapshot: call `linear_map` again after changing a strength. With
 `create_graph=True`, `M` and `image` are differentiable in tensor strengths. A
-`double_single` ring is linearized by its `float64_reference()`.
+`double_single` ring is linearized by its `float64_reference()`, giving a
+float64 map on the ring's device; it does not support `create_graph=True`.
 
 **Validity.** The map neglects every term of second and higher order in
 `state - origin`. It therefore has no chromaticity, amplitude detuning,
