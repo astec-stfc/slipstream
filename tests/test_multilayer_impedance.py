@@ -1,7 +1,8 @@
-"""Resistive-wall impedance of the multilayer round chamber, its Bessel building blocks and the Yokoya factors.
+"""Resistive-wall impedance of the multilayer round chamber, and its Bessel building blocks.
 
 The references are the thick-wall resistive-wall formulas (Chao; Mounet's IW2D note), the Wronskian and recurrence
-identities of the modified Bessel functions, and Yokoya's round and flat-plate limits of the elliptic form factors.
+identities of the modified Bessel functions, the indirect space charge of a perfectly conducting pipe, and a
+high-precision solution of all continuity conditions (Mounet and Metral, IPAC'10, TUPD050) as one linear system.
 """
 import math
 import warnings
@@ -9,15 +10,15 @@ import warnings
 import numpy as np
 import pytest
 import torch
+from scipy.special import iv, kv
 
-from slipstream.wakefields.chambers import FreqScan, RoundChamber
+from slipstream.wakefields.chambers import FreqScan, RoundChamber, layer_fields
 from slipstream.wakefields.multilayer.bessel import (
     bessel_i_ratio, bessel_k_ratio, modified_bessel_i, modified_bessel_i_hat, modified_bessel_k, modified_bessel_k_hat,
 )
 from slipstream.wakefields.multilayer.round import (
     check_conditioning, estimate_max_bessel_argument, round_chamber_dipole_impedance, round_chamber_impedance,
 )
-from slipstream.wakefields.multilayer.yokoya import yokoya_elliptic_factors
 
 C = 299792458.0
 MU0 = 1.25663706212e-6
@@ -103,19 +104,87 @@ def test_the_conditioning_estimate_is_the_thick_wall_argument_and_warns_beyond_t
         check_conditioning(chamber, np.array([1e15]), GAMMA)
 
 
-def test_yokoya_factors_reduce_to_the_round_pipe_and_to_the_flat_plates():
-    long, dip_x, dip_y, quad_x, quad_y = yokoya_elliptic_factors(10e-3, 10e-3)  # round: every dipole factor is one, no quadrupole
-    assert (long, dip_x, dip_y) == pytest.approx((1.0, 1.0, 1.0), abs=0.01) and (quad_x, quad_y) == pytest.approx((0.0, 0.0), abs=0.01)
-    long, dip_x, dip_y, quad_x, quad_y = yokoya_elliptic_factors(1e-3, 1.0)  # flat plates, narrow gap vertical
-    assert long == 1.0
-    assert dip_y == pytest.approx(math.pi**2 / 12, rel=0.01) and dip_x == pytest.approx(math.pi**2 / 24, rel=0.01)
-    assert quad_y == pytest.approx(math.pi**2 / 24, rel=0.01) and quad_x == pytest.approx(-math.pi**2 / 24, rel=0.02)
+def reference_impedance(m, radius, layers, freq, gamma, digits=60):
+    """Unit length. Eqs. (2), (6), (7), (9), (11), (19), (20): every boundary condition in one linear system."""
+    mp = pytest.importorskip("mpmath")
+    with mp.workdps(digits):
+        c, mu0, g = mp.mpf(299792458), mp.mpf(MU0), mp.mpf(gamma)
+        beta, omega = mp.sqrt(1 - 1 / g**2), 2 * mp.pi * mp.mpf(freq)
+        k = omega / (beta * c)
+        media, radii = [(mp.mpf(1), k / g)], [mp.mpf(radius)]  # (eps1, nu) of the vacuum, then of each layer
+        for number, layer in enumerate(layers):
+            rho, tau_ps, thickness, epsb = layer_fields(layer)
+            sigma = 0 if math.isinf(rho) else 1 / mp.mpf(rho)
+            eps1 = epsb + sigma / (1 + 1j * omega * tau_ps * mp.mpf("1e-12")) / (1j * omega * mu0**-1 * c**-2)
+            media.append((eps1, k * mp.sqrt(1 - beta**2 * eps1)))
+            if number < len(layers) - 1:
+                radii.append(radii[-1] + mp.mpf(thickness))
+
+        def column(region, r, kind, field):  # (E_s, G_s, E_theta / jk, G_theta / jk) of one unit constant
+            eps1, nu = media[region]
+            bessel, sign = (mp.besseli, 1) if kind == "I" else (mp.besselk, -1)
+            f = bessel(m, nu * r)
+            df = sign * nu * (bessel(m - 1, nu * r) + bessel(m + 1, nu * r)) / 2
+            if field == "e":
+                return [f, 0, -m * f / r / nu**2, beta * eps1 * df / nu**2]
+            return [0, f, -beta * df / nu**2, m * f / r / nu**2]
+
+        n = len(layers)
+        unknowns = [(p, kind, field) for p in range(n + 1)
+                    for kind in (("I",) if p == 0 else ("K",) if p == n else ("I", "K")) for field in "eg"]
+        a, rhs = mp.zeros(4 * n), mp.zeros(4 * n, 1)
+        for boundary, r in enumerate(radii):
+            for col, (p, kind, field) in enumerate(unknowns):
+                if p in (boundary, boundary + 1):
+                    for row, value in enumerate(column(p, r, kind, field)):
+                        a[4 * boundary + row, col] = value if p == boundary else -value
+        for row, value in enumerate(column(0, radii[0], "K", "e")):  # the source field in the vacuum
+            rhs[row] = -value
+        scale = [max(abs(a[i, j]) for i in range(a.rows)) for j in range(a.cols)]
+        for i in range(a.rows):
+            for j in range(a.cols):
+                a[i, j] /= scale[j]
+        alpha = -mp.lu_solve(a, rhs)[0] / scale[0]
+        if m == 0:
+            return complex(1j * mu0 * omega * alpha / (2 * mp.pi * (beta * g) ** 2))
+        return complex(1j * mu0 * c * k**2 * alpha / (4 * mp.pi * beta * g**4))
 
 
-def test_yokoya_factors_depend_only_on_the_aspect_ratio_and_need_the_semi_axes_in_order():
-    assert yokoya_elliptic_factors(2e-3, 6e-3) == pytest.approx(yokoya_elliptic_factors(1.0, 3.0), rel=1e-12)
-    with pytest.raises(ValueError, match="must not exceed"):
-        yokoya_elliptic_factors(6e-3, 2e-3)
+SOLVERS = (round_chamber_impedance, round_chamber_dipole_impedance)
+HARD_WALLS = {  # radius, layers, frequency, gamma
+    "low frequency, large gamma": (10e-3, [(RHO_CU, 0.027, 1.0)], 2.0, 1e5),
+    "thin copper on steel in vacuum": (10e-3, [(RHO_CU, 0.027, 1e-7), (7e-7, 0.0, 2e-3), (math.inf, 0.0, 1.0)], 5e4, 6000.0),
+    "slow beam, vacuum outside": (2e-3, [(RHO_CU, 0.027, 1e-7), (7e-7, 0.0, 2e-3), (math.inf, 0.0, 1.0)], 2.0, 2.0),
+    "metallised ceramic": (10e-3, [(1e-6, 0.0, 5e-7), (1e12, 0.0, 5e-3, 9.0), (7e-7, 0.0, 1.0)], 1.0, 6000.0),
+    "coating at high frequency": (5e-3, [(1e-5, 0.0, 1e-6), (RHO_CU, 0.027, 1.0)], 1e9, 100.0),
+}
+
+
+@pytest.mark.parametrize("m", [0, 1])
+@pytest.mark.parametrize("wall", HARD_WALLS)
+def test_hard_walls_agree_with_the_high_precision_solution(wall, m):
+    radius, layers, freq, gamma = HARD_WALLS[wall]
+    z = as_complex(SOLVERS[m](RoundChamber(wall, radius, 1.0, layers), np.array([freq]), gamma))[0]
+    assert z == pytest.approx(reference_impedance(m, radius, layers, freq, gamma), rel=1e-9, abs=0)
+
+
+@pytest.mark.parametrize("gamma", [1.5, 30.0])
+def test_a_perfectly_conducting_pipe_leaves_the_indirect_space_charge(gamma):
+    radius, freq = 10e-3, np.array([1e6, 1e9])
+    beta = math.sqrt(1 - 1 / gamma**2)
+    k = 2 * np.pi * freq / (beta * C)
+    x = k * radius / gamma
+    chamber = copper_pipe(radius, rho=1e-30)
+    monopole = 1j * MU0 * 2 * np.pi * freq / (2 * np.pi * (beta * gamma) ** 2) * kv(0, x) / iv(0, x)
+    dipole = 1j * MU0 * C * k**2 / (4 * np.pi * beta * gamma**4) * kv(1, x) / iv(1, x)
+    np.testing.assert_allclose(as_complex(round_chamber_impedance(chamber, freq, gamma, check=False)), monopole, rtol=1e-6)
+    np.testing.assert_allclose(as_complex(round_chamber_dipole_impedance(chamber, freq, gamma, check=False)), dipole, rtol=1e-6)
+
+
+@pytest.mark.parametrize("m", [0, 1])
+def test_negative_frequencies_are_the_mirror_image_and_zero_is_undefined(m):
+    z = as_complex(SOLVERS[m](copper_pipe(), np.array([-1e9, 0.0, 1e9]), GAMMA))
+    assert z[0] == (-1) ** m * z[2].conjugate() and np.isnan(z[1])
 
 
 def test_frequency_scan_grids_have_the_requested_spacing_and_refinement():

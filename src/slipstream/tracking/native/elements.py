@@ -12,6 +12,7 @@ from ...constants import C_LIGHT
 from ...wakefields.shortrange import ShortRangeWake
 from ...wakefields.transverse import TransverseWake
 
+# Derived from elegant csbend.c, multipole.c, ccbend.c (fraction tables), modified. See THIRD_PARTY_NOTICES.
 _DRIFT_FRAC2 = (0.5, 0.5)
 _KICK_FRAC2 = (1.0, 0.0)
 
@@ -268,6 +269,7 @@ def _edge_kick(
     psi = psi * (1 + delta) if edge_order >= 2 else psi / (1 + delta)
     xp_new = xp + he * t * x
     yp_new = yp - he * torch.tan(edge_angle - psi) * y
+    # Derived from elegant csbend.c (second-order edge map), modified. See THIRD_PARTY_NOTICES.
     if edge_order >= 2:
         n = -k1 / (h*h)
         t2 = t*t
@@ -369,6 +371,7 @@ def _delay(
     return excess * inv_beta - ds * lag
 
 
+# Derived from elegant do_tracking.c (momentum matching), modified. See THIRD_PARTY_NOTICES.
 def _match_energy_to_centroid(
     state6: torch.Tensor, energy_eV: torch.Tensor, mc2_eV: torch.Tensor,
 ) -> tuple[torch.Tensor, torch.Tensor]:
@@ -413,6 +416,7 @@ def _rf_one_sub_kick(
 
     is_srs = body_focus_model == "srs"
 
+    # Derived from elegant simple_rfca.c (cavity end focusing), modified. See THIRD_PARTY_NOTICES.
     if end1_focus and is_first and not is_srs:
         dgamma_end1 = (voltage_k / mc2_eV) * torch.sin(phase_rad + omega_rf * (tau / C_LIGHT))
         gamma_end1 = (P0 * P0 * (1.0 + delta) * (1.0 + delta) + 1.0) ** 0.5
@@ -431,6 +435,7 @@ def _rf_one_sub_kick(
     dgamma = (voltage_k / mc2_eV) * torch.sin(phase_arg)
 
     if is_srs:
+        # Derived from elegant simple_rfca.c (SRS model, entrance focusing), modified. See THIRD_PARTY_NOTICES.
         xp_entrance, yp_entrance, _ = _slopes_from_canonical(px_entrance, py_entrance, delta_entrance)
         if end1_focus and is_first:
             gamma_entrance = (P0 * P0 * (1.0 + delta_entrance) * (1.0 + delta_entrance) + 1.0) ** 0.5
@@ -438,6 +443,7 @@ def _rf_one_sub_kick(
             xp_entrance = xp_entrance - x_entrance * inverse_f1
             yp_entrance = yp_entrance - y_entrance * inverse_f1
 
+    # Derived from elegant simple_rfca.c (TW1 body focusing), modified. See THIRD_PARTY_NOTICES.
     if body_focus_model == "tw1":
         beta_i = _beta_of(delta, energy_eV, mc2_eV)
         dpr = (
@@ -453,6 +459,7 @@ def _rf_one_sub_kick(
     delta = (P1 - P0) / P0
 
     if is_srs:
+        # Derived from elegant simple_rfca.c (SRS cavity matrix), modified. See THIRD_PARTY_NOTICES.
         xp0, yp0 = xp_entrance, yp_entrance
         sin_phase = torch.sin(phase_arg)
         dgamma_max = voltage_k / mc2_eV
@@ -494,6 +501,7 @@ def _rf_one_sub_kick(
     if half > 0.0 and not is_srs:
         x, px, y, py, tau = _drift_half(x, px, y, py, tau, delta, energy_eV)
 
+    # Derived from elegant simple_rfca.c (cavity end focusing), modified. See THIRD_PARTY_NOTICES.
     if end2_focus and is_last:
         pz_norm_end2 = ((1.0 + delta) * (1.0 + delta) - px * px - py * py) ** 0.5
         inverseF2 = -dgamma / (2.0 * gamma1 * length_k)

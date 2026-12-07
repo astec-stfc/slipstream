@@ -1,5 +1,11 @@
 # Changes
 
+## Unreleased
+
+- Remove `wakefields.multilayer.flat` and `wakefields.multilayer.yokoya`. `Apertures` results do not change: the longitudinal factor it used was always one.
+- Rewrite `wakefields.multilayer.round` from the Mounet-Metral papers. This fixes `round_chamber_dipole_impedance`, which was wrong (or `nan`) for walls with dielectric or vacuum layers; recompute dipole results for such walls. For metal walls it was about 0.01 % off at `gamma` 1e5. Longitudinal results agree to 1e-6 (#92).
+- Add `THIRD_PARTY_NOTICES` for the routines derived from elegant.
+
 ## 1.2.2
 
 Two fixes change results; rerun lumped ring runs with a fiducial or RF `PHASE` or `VOLT` errors, and runs with a bend `DX` error (or `DY` on a rolled bend), before reusing stored numbers.

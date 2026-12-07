@@ -94,8 +94,6 @@ API stubs describe definitions; runnable task examples are in the [main guides](
 ## wakefields/multilayer
 
 - [bessel](wakefields/multilayer/bessel.md): Complex modified Bessel functions use SciPy forward evaluation and exact recurrence derivatives for PyTorch complex autograd.
-- [flat](wakefields/multilayer/flat.md): Contains the symmetric flat multilayer field-matching formulation, but raw matrix inversion can overflow float64 for realistic chamber/frequency parameters.
 - [round](wakefields/multilayer/round.md): Matches nonmagnetic multilayer cylindrical fields using Drude-relaxation resistivity and background permittivity.
-- [yokoya](wakefields/multilayer/yokoya.md): Interpolates geometric elliptic form factors for round-result approximations.
-- [package exports](wakefields/multilayer/__init__.md): Provides round multilayer matching, complex Bessel primitives and geometric Yokoya corrections.
+- [package exports](wakefields/multilayer/__init__.md): Provides round multilayer matching and complex Bessel primitives.
 

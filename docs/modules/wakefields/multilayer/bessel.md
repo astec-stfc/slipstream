@@ -27,24 +27,16 @@ verified (not assumed) against finite differences via
 
 ### `_BesselRatioI`
 
-I_{n-1}(z)/I_n(z) -- see model description's "numerical conditioning"
-section: I_n(z) itself overflows for the |z| this repo's realistic
-layer/frequency parameters produce (checked: |z| ~ 1e5 at 1mm-1cm
-radius, 1e-5 Ohm.m resistivity, THz frequencies -- see, but this ratio stays O(1) for all such z
-(I_{n-1} and I_n share the same leading exponential growth rate) and is
-exactly what the ported multilayer formalism (round.cc's
-`Imppratio`) actually needs -- never materializing the raw,
-overflowing value in the first place, rather than overflowing and
-trying to recover.
+I_{n-1}(z)/I_n(z). I_n(z) itself overflows for large |z| (|z| ~ 1e5 occurs
+for thick, good conductors at THz frequencies), but this ratio stays O(1):
+I_{n-1} and I_n share the same leading exponential growth rate.
 
 Forward: `scipy.special.ive(n-1,z)/scipy.special.ive(n,z)` -- the
 exponential scale factor is identical for both (same z), so it cancels
 exactly, giving the true ratio via values that individually never
 overflow. Verified against mpmath (50 decimal digits) to machine
 precision (~1e-16) up to |z|~1.25e5 -- double precision is sufficient
-for this combination, multiprecision is not needed (unlike IW2D's own
-C++, which uses 160-bit arithmetic unconditionally for every
-combination, not just this one).
+for this combination.
 
 Backward: closed form purely in terms of the ratio itself (never the
 raw, potentially-overflowing I values), derived from the standard
@@ -72,16 +64,9 @@ verified against finite differences before use:
 ### `_ModifiedBesselIHat`
 
 I_n(z)*exp(-z) -- an O(1)-magnitude, *holomorphic* rescaling of
-I_n(z), valid for Re(z)>=0 (the only regime round.py ever calls this
-with: z is always a layer's transverse wavenumber times a positive
-radius, and the wavenumber's branch is chosen with Re>=0 -- see
-round.py's `_csqrt`). Needed alongside `bessel_i_ratio`/
-`bessel_k_ratio` because the multilayer round-chamber matrix
-(round.py's `_layer_matching_matrix`) also needs raw I_m(x)*K_m(y)-
-type *products* at two different arguments, not just same-argument
-ratios -- and those products overflow in raw double precision well
-within this repo's realistic parameters (found validating against live IW2D: xp1p~9000 at the vacuum-to-first-conductor
-boundary, alone enough to overflow raw I_0).
+I_n(z), valid for Re(z)>=0. Useful for products such as I_m(x)*K_m(y) at
+two different arguments, which overflow in raw double precision for large
+arguments.
 
 Scaling by the *real-only* exp(-Re(z)) (matching scipy's `ive`
 convention directly) would be simpler but is not holomorphic (it
