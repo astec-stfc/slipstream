@@ -21,7 +21,7 @@ from .tracking.native import (
     ElementSpec, Injector, InjectorIBSSettings, LinacTracker, NativeTracker, NativeTrackResult, Photocathode, parse_elegant_lattice,
 )
 from .tracking.native.ring import RingLossMap, RingMap, RingTrackResult
-from .wakefields.chambers import FlatChamber, FreqScan, RoundChamber
+from .wakefields.chambers import FreqScan, RoundChamber
 from .wakefields.impedance import Impedance
 from .wakefields.longrange import LongRangeWake, Resonator, equivalent_voltage_phasor, phasor_at_particles
 from .wakefields.shortrange import ShortRangeWake
@@ -50,7 +50,6 @@ __all__ = [
     "C_LIGHT",
     "ELECTRON_MASS_EV",
     "ElementSpec",
-    "FlatChamber",
     "FreqScan",
     "GraphedStep",
     "Impedance",

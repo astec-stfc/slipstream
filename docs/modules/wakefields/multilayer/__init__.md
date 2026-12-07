@@ -4,8 +4,8 @@
 
 ## Physics
 
-Provides round multilayer matching, complex Bessel primitives and geometric Yokoya corrections. The full flat-chamber solver is numerically parked.
+Provides round multilayer field matching.
 
 ## Usage
 
-Import `round_chamber_impedance`/`round_chamber_dipole_impedance` or `yokoya_elliptic_factors` from their modules; no executable solver is required.
+Import `round_chamber_impedance`/`round_chamber_dipole_impedance` from `round`; no executable solver is required.

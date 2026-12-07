@@ -3,6 +3,9 @@
 ## Unreleased
 
 - Document injector IBS reference inputs and convergence protocol, and link the matched-screen validation studies (#24, #91; [validation #24](https://github.com/astec-stfc/slipstream-validation/pull/24)).
+- Remove `FlatChamber` and the modules `wakefields.multilayer.flat`, `.yokoya` and `.bessel` with their functions. `Apertures` results do not change: the longitudinal factor it used was always one.
+- Rewrite `wakefields.multilayer.round` from the Mounet-Metral papers. This fixes `round_chamber_dipole_impedance`, which was wrong (or `nan`) for walls with dielectric or vacuum layers; recompute dipole results for such walls. For metal walls it was about 0.01 % off at `gamma` 1e5. Longitudinal results agree to 1e-6. Unusable inputs now raise `ValueError`, and the large-argument warning starts at 1e6 instead of 7e5 (#92).
+- Add `THIRD_PARTY_NOTICES` for the routines derived from elegant.
 
 ## 1.2.2
 
