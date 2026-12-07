@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Fix `parse_laura_lattice`: cavity wakes were applied once per structure instead of per cell (61 to 90 times too weak on CLARA), a deflecting cavity became an accelerating cavity (a powered one is now refused), and bend gradient, roll and fringe gap and quad roll were dropped; rerun LAURA-imported studies that use any of these. Fix a `KeyError` in the LAURA importers for sections such as CLARA `S07` (#100).
+- `parse_laura_lattice` now marks CSR bends from LAURA's `simulation.csr_enable` (on by default), or from `csr_bends=[names]`; runs with `LinacTracker(csr=True)` now include CSR (#39).
+
 - Add `analysis.nonlinear.linear_map`: linearize a turn or a section once and reuse the 6x6 map for small-amplitude work; opt-in, existing results do not change (#46, #96).
 
 ## 1.3.0

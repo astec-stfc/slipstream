@@ -36,7 +36,8 @@ def from_laura(
     for name in section_names:
         section = lattice.sections[name]
         elements = translate_elements(
-            [section.elements[n] for n in section.order], master_lattice=section.master_lattice,
+            [section.elements.elements[n] for n in section.order if n in section.elements.elements],
+            master_lattice=section.master_lattice,
         )
         records += [_element_record(e) for e in elements.values()]
 

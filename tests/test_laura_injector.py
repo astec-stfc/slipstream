@@ -35,6 +35,11 @@ def test_from_machine_module_uses_scoped_sections_and_original_field_maps():
     assert m._cavity_field(m.cavities[0], device='cpu', dtype=torch.float64).map.n == 4001
 
 
+def test_section_order_may_name_elements_the_section_does_not_hold():
+    with pytest.warns(UserWarning):  # S07's own magnets need a reference momentum
+        from_laura(CLARA, ('S07',), 1.0)
+
+
 def test_prebuilt_machine_preserves_controls_and_solenoid_placement():
     lattice = machine()
     gun = lattice['CLA-HRG1-GUN-CAV-01']

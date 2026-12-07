@@ -28,7 +28,7 @@ TIERS = {
         transverse_wake_sign wake_windows wakefields_longrange wakefields_shortrange warp_collective_kernels warp_ring_parity
     """,
     "workflow": """
-        beamline_study diamond_example fit_structure laser_image_fit laura_injector mls_example native_loco
+        beamline_study diamond_example fit_structure laser_image_fit laura_import laura_injector mls_example native_loco
         nonlinear_optimisation photocathode_example reconstruction user_examples
     """,
     "unit": """

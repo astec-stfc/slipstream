@@ -3,12 +3,15 @@ docs/modules/tracking/native/laura_import.md."""
 from __future__ import annotations
 
 import math
+import warnings
+from collections.abc import Iterable
 from dataclasses import replace
 
-from .lattice_import import ElementSpec
+from .lattice_import import ElementSpec, _apply_csrdrift_carry, _parse_params, _split_statements
 
 try:
     from laura.laura import LAURA
+    from laura.translator.converters.converter import translate_elements
     from laura.translator.converters.section import SectionLatticeTranslator
     _HAVE_LAURA = True
 except ImportError:
@@ -16,7 +19,7 @@ except ImportError:
 
 
 def parse_laura_lattice(
-    machine_module, section_name: str, load_wakes: bool = True
+    machine_module, section_name: str, load_wakes: bool = True, csr_bends: Iterable[str] | None = None,
 ) -> list[ElementSpec]:
     """Real per-element linac list for ``LinacTracker``, in beamline order -- the LAURA-sourced
     equivalent of ``lattice_import.parse_elegant_lattice``."""
@@ -25,34 +28,58 @@ def parse_laura_lattice(
             "parse_laura_lattice needs the optional 'laura'/'laura_lattices' packages "
             "installed (pip install -e <path-to-laura> -e <path-to-laura-lattices>)"
         )
-    lattice = LAURA(lattice=machine_module)
+    lattice = machine_module if isinstance(machine_module, LAURA) else LAURA(lattice=machine_module)
     section = lattice.sections[section_name]
     records = SectionLatticeTranslator.from_section(section).to_slipstream()
+    elements = translate_elements(list(section.elements.elements.values()), master_lattice=section.master_lattice)
 
     occurrence_counts: dict[str, int] = {}
     out: list[ElementSpec] = []
     for record in records:
-        spec = _to_element_spec(record, load_wakes=load_wakes)
+        spec = _to_element_spec(record, elements.get(record.name), load_wakes=load_wakes)
         if spec is None:
             continue
         occurrence_counts[spec.name] = occurrence_counts.get(spec.name, 0) + 1
         out.append(replace(spec, occurrence=occurrence_counts[spec.name]))
-    return out
+    if csr_bends is not None:
+        selected = {name.upper() for name in csr_bends}
+        unknown = selected - {spec.name for spec in out if spec.kind == "bend"}
+        if unknown:
+            raise ValueError(f"csr_bends: no bend named {', '.join(sorted(unknown))} in section {section_name!r}")
+        out = [replace(spec, csr=spec.name in selected) if spec.kind == "bend" else spec for spec in out]
+    return _apply_csrdrift_carry(out)
 
 
-def _to_element_spec(r, load_wakes: bool) -> ElementSpec | None:
+def _magnet_params(element) -> dict[str, str]:
+    """The magnet's own elegant declaration, so its defaults follow LAURA's elegant export."""
+    params = _parse_params(_split_statements(element.to_elegant())[0][1])
+    if any(float(params.get(key, 0.0)) for key in ("DX", "DY", "DZ", "ETILT", "PITCH", "YAW")):
+        warnings.warn(f"{element.name}: magnet misalignments are not imported", stacklevel=4)
+    return params
+
+
+def _to_element_spec(r, element, load_wakes: bool) -> ElementSpec | None:
     """One ``SlipstreamElement`` (see ``laura.translator.converters.codes.
     slipstream``) -> one ``ElementSpec``, or ``None`` if it's a zero-length
     no-op (marker/watch/zero-length aperture/etc)."""
     hw = r.hardware_type.lower()
     name = r.name.upper()
     if "quadrupole" in hw:
-        return ElementSpec(name, "quad", r.length, k1=r.k1)
+        return ElementSpec(name, "quad", r.length, k1=r.k1, tilt=float(_magnet_params(element).get("TILT", 0.0)))
     if "sextupole" in hw:
-        return ElementSpec(name, "sext", r.length, k2=r.k2)
+        return ElementSpec(name, "sext", r.length, k2=r.k2, tilt=float(_magnet_params(element).get("TILT", 0.0)))
     if hw == "dipole":
-        return ElementSpec(name, "bend", r.length, angle=r.angle, e1=r.e1, e2=r.e2)
-    if hw in ("rfcavity", "rfdeflectingcavity"):
+        p = _magnet_params(element)
+        return ElementSpec(
+            name, "bend", r.length, angle=r.angle, e1=r.e1, e2=r.e2,
+            k1=float(p.get("K1", 0.0)), k2=float(p.get("K2", 0.0)), tilt=float(p.get("TILT", 0.0)),
+            hgap=float(p.get("HGAP", 0.0)), fint=float(p.get("FINT", 0.5)), edge_order=int(p.get("EDGE_ORDER", 1)),
+            csr=bool(element.simulation.csr_enable), csr_bins=int(p.get("BINS", 256)),
+            csr_sg_halfwidth=int(p.get("SG_HALFWIDTH", 1)), csr_n_slices=int(p.get("N_SLICES", 1)),
+        )
+    if hw in ("rfdeflectingcavity", "crabcavity") and float(element.field_amplitude or 0.0) != 0.0:
+        raise NotImplementedError(f"{r.name}: powered deflecting and crab cavities are not imported from LAURA")
+    if hw == "rfcavity":
         if r.length == 0.0:
             return None
         body_focus_model = r.body_focus_model.lower()
@@ -70,7 +97,8 @@ def _to_element_spec(r, load_wakes: bool) -> ElementSpec | None:
             n_kicks=r.n_kicks if r.n_kicks > 0 else 1,
             end1_focus=r.end1_focus, end2_focus=r.end2_focus,
             body_focus_model=body_focus_model,
-            wake=wake, transverse_wake_x=wake_x, transverse_wake_y=wake_y, cell_length=float(getattr(r, "cell_length", 0.0) or 0.0),
+            wake=wake, transverse_wake_x=wake_x, transverse_wake_y=wake_y,
+            cell_length=float(element.cavity.cell_length or 0.0),  # LAURA wake tables are per cell
         )
     if r.length != 0.0:
         return ElementSpec(name, "drift", r.length)
