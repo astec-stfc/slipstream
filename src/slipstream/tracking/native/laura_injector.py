@@ -51,7 +51,7 @@ def from_laura(
     absolute_phases = injector_kwargs.get("absolute_phases", False)
     for r in records:
         hw = r.hardware_type.lower()
-        if hw in ("rfcavity", "rfdeflectingcavity"):
+        if hw == "rfcavity":
             if not r.field_map_hdf5_path:
                 ignored.append(f"{r.name} (RF cavity with no resolved field map)")
                 continue
@@ -110,7 +110,10 @@ def _element_record(e):
         xrot_rad=e._astra_rotation("x"), yrot_rad=e._astra_rotation("y"),
         field_map_hdf5_path=None, grad_T_per_m=0.0, k1=0.0,
     )
-    if hw in ("rfcavity", "rfdeflectingcavity", "solenoid"):
+    if hw in ("rfdeflectingcavity", "crabcavity"):
+        if float(e.field_amplitude or 0.0) != 0.0:
+            raise NotImplementedError(f"{e.name}: powered deflecting and crab cavities are not supported by Injector")
+    elif hw in ("rfcavity", "solenoid"):
         e.update_field_definition()
         field_map = e.simulation.field_definition
         r.field_map_hdf5_path = field_map.filename if field_map is not None else None

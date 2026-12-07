@@ -59,8 +59,8 @@ absolute ASTRA phase (stored LAURA crest minus off-crest phase). Native `crest_d
 converts ASTRA sine to the native cosine convention without recalculating the crest.
 
 Unsupported placed RF cavities, out-of-plane aperture/quad placement, quadrupole
-field profiles and relative aperture extents raise rather than being approximated
-silently. Powered correctors warn and are omitted; off-mode studies must use the
+field profiles, relative aperture extents and powered deflecting or crab cavities raise rather than being approximated
+silently. An unpowered deflecting or crab cavity is omitted. Powered correctors warn and are omitted; off-mode studies must use the
 appropriate readbacks. Screen planes are retained as `Injector.screens`; screen names,
 camera calibration and element identities remain available in the caller's LAURA model.
 Use that model for diagnostic provenance, rather than inventing names from the numeric list.

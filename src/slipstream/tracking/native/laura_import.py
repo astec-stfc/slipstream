@@ -52,10 +52,12 @@ def parse_laura_lattice(
 
 def _magnet_params(element) -> dict[str, str]:
     """The magnet's own elegant declaration, so its defaults follow LAURA's elegant export."""
-    params = _parse_params(_split_statements(element.to_elegant())[0][1])
-    if any(float(params.get(key, 0.0)) for key in ("DX", "DY", "DZ", "ETILT", "PITCH", "YAW")):
+    errors = [element.dx, element.dy, element.dz, element.dx_rot, element.dy_rot]
+    if element.hardware_type.lower() == "dipole":
+        errors.append(element.dz_rot)  # on other magnets the roll error is part of the exported TILT
+    if any(errors):
         warnings.warn(f"{element.name}: magnet misalignments are not imported", stacklevel=4)
-    return params
+    return _parse_params(_split_statements(element.to_elegant())[0][1])
 
 
 def _to_element_spec(r, element, load_wakes: bool) -> ElementSpec | None:
@@ -70,12 +72,14 @@ def _to_element_spec(r, element, load_wakes: bool) -> ElementSpec | None:
         return ElementSpec(name, "sext", r.length, k2=r.k2, tilt=float(_magnet_params(element).get("TILT", 0.0)))
     if hw == "dipole":
         p = _magnet_params(element)
+        sim = element.simulation
         return ElementSpec(
             name, "bend", r.length, angle=r.angle, e1=r.e1, e2=r.e2,
-            k1=float(p.get("K1", 0.0)), k2=float(p.get("K2", 0.0)), tilt=float(p.get("TILT", 0.0)),
+            k1=float(element.k1), k2=float(element.k2), tilt=float(p.get("TILT", 0.0)),  # k1, k2 resolve functional values
             hgap=float(p.get("HGAP", 0.0)), fint=float(p.get("FINT", 0.5)), edge_order=int(p.get("EDGE_ORDER", 1)),
-            csr=bool(element.simulation.csr_enable), csr_bins=int(p.get("BINS", 256)),
-            csr_sg_halfwidth=int(p.get("SG_HALFWIDTH", 1)), csr_n_slices=int(p.get("N_SLICES", 1)),
+            # from the element, not the text: a CSR-off bend is declared without them and csr_bends may select it
+            csr=bool(sim.csr_enable), csr_bins=int(sim.csr_bins), csr_sg_halfwidth=int(sim.smoothing_half_width),
+            csr_n_slices=int(p.get("N_SLICES", 1)),
         )
     if hw in ("rfdeflectingcavity", "crabcavity") and float(element.field_amplitude or 0.0) != 0.0:
         raise NotImplementedError(f"{r.name}: powered deflecting and crab cavities are not imported from LAURA")
@@ -86,7 +90,7 @@ def _to_element_spec(r, element, load_wakes: bool) -> ElementSpec | None:
         if body_focus_model not in ("none", "tw1", "srs"):
             body_focus_model = "none"
         wake, wake_x, wake_y = None, None, None
-        if load_wakes and r.wakefield_hdf5_path:
+        if load_wakes and r.wakefield_hdf5_path and element.simulation.wakefield_enable is not False:
             wake = _try_wake(r.wakefield_hdf5_path, "Wz")
             wake_x = _try_wake(r.wakefield_hdf5_path, "Wx")
             wake_y = _try_wake(r.wakefield_hdf5_path, "Wy")

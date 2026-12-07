@@ -65,6 +65,28 @@ def test_wake_is_applied_per_cell(section, cells):
     assert cavity.length / cavity.cell_length == pytest.approx(cells, rel=1e-4)
 
 
+def test_wake_switched_off_in_laura_is_not_loaded():
+    lattice = LAURA(lattice=CLARA)
+    lattice["CLA-L01-LIN-CAV-01"].simulation.wakefield_enable = False
+    assert all(e.wake is None and e.transverse_wake_x is None for e in parse_laura_lattice(lattice, "L01"))
+
+
+def test_csr_selected_bend_keeps_its_bins():
+    lattice = LAURA(lattice=CLARA)
+    bend = lattice["CLA-FEA-MAG-DIP-01"]
+    bend.simulation.csr_enable = False
+    bend.simulation.csr_bins = 64
+    specs = parse_laura_lattice(lattice, "FEA", csr_bends=[bend.name])
+    assert [e.csr_bins for e in specs if e.csr] == [64]
+
+
+def test_quad_roll_error_is_imported_as_tilt():
+    lattice = LAURA(lattice=CLARA)
+    lattice["CLA-FEA-MAG-QUAD-01"].physical.error.rotation.psi = 0.01
+    specs = parse_laura_lattice(lattice, "FEA")
+    assert [e.tilt for e in specs if e.name == "CLA-FEA-MAG-QUAD-01"] == [pytest.approx(0.01)]
+
+
 def test_csr_bend_selection():
     lattice = LAURA(lattice=CLARA)
     default = [e for e in parse_laura_lattice(lattice, "FEA") if e.kind == "bend"]
@@ -102,9 +124,20 @@ def test_powered_deflector_is_refused():
         parse_laura_lattice(lattice, "S07")
 
 
-def test_misaligned_magnet_warns():
+@pytest.mark.parametrize("group, axis", [("position", "x"), ("rotation", "theta"), ("rotation", "phi"), ("rotation", "psi")])
+def test_misaligned_bend_warns(group, axis):
     lattice = LAURA(lattice=CLARA)
-    lattice["CLA-FEA-MAG-DIP-01"].physical.error.position.x = 1e-4
+    setattr(getattr(lattice["CLA-FEA-MAG-DIP-01"].physical.error, group), axis, 1e-4)
     with pytest.warns(UserWarning, match="CLA-FEA-MAG-DIP-01: magnet misalignments"):
         specs = parse_laura_lattice(lattice, "FEA")
     assert math.isclose(sum(e.length for e in specs), sum(e.length for e in parse_laura_lattice(CLARA, "FEA")))
+
+
+def test_functional_bend_gradient_is_resolved():
+    lattice = LAURA(lattice=CLARA)
+    bend = lattice["CLA-FEA-MAG-DIP-01"]
+    for definitions in (bend.functional_scope.definitions, lattice.sections["FEA"].functional_definitions):
+        definitions["test_k1l"] = 0.1
+    bend.magnetic.multipoles.K1L.normal = "test_k1l"
+    specs = parse_laura_lattice(lattice, "FEA")
+    assert [e.k1 for e in specs if e.name == bend.name] == [pytest.approx(0.1 / bend.magnetic.length)]

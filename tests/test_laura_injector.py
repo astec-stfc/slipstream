@@ -40,6 +40,13 @@ def test_section_order_may_name_elements_the_section_does_not_hold():
         from_laura(CLARA, ('S07',), 1.0)
 
 
+def test_powered_deflector_is_refused():
+    lattice = LAURA(lattice=CLARA)
+    lattice['CLA-S07-DIA-TDC-01'].simulation.field_amplitude = 5e6
+    with pytest.raises(NotImplementedError, match='TDC'):
+        from_laura(lattice, ('S07',), 1.0)
+
+
 def test_prebuilt_machine_preserves_controls_and_solenoid_placement():
     lattice = machine()
     gun = lattice['CLA-HRG1-GUN-CAV-01']
