@@ -1,5 +1,9 @@
 # Changes
 
+## Unreleased
+
+- Document injector IBS external-reference observables, missing reproduction inputs and convergence protocol (#24).
+
 ## 1.2.2
 
 Two fixes change results; rerun lumped ring runs with a fiducial or RF `PHASE` or `VOLT` errors, and runs with a bend `DX` error (or `DY` on a rolled bend), before reusing stored numbers.

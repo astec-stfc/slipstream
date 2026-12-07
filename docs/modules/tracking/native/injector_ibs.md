@@ -167,3 +167,59 @@ use the separate slice-study runner when slice spread is the observable.
 The original method references are T. Takizuka and H. Abe,
 [J. Comput. Phys. 25, 205–219 (1977)](https://doi.org/10.1016/0021-9991(77)90099-7),
 and K. Nanbu, [Phys. Rev. E 55, 4642 (1997)](https://doi.org/10.1103/PhysRevE.55.4642).
+
+### External reference and convergence studies
+
+The synthetic tests above establish operator behavior. A quantitative external
+comparison and a converged real-machine study remain open in
+[issue #24](https://github.com/astec-stfc/slipstream/issues/24).
+
+The WEP14 comparison targets **slice energy spread**, rather than a large
+emittance increase. The paper reports roughly 2 keV central-slice spread with
+IBS at the injector exit, compared with about 1 keV without IBS; it reports
+nearly unchanged slice emittance (pp. 402-403). Its approximately 6 keV
+experimental value is a separate measurement, not the simulated IBS target.
+
+Table 1 of [WEP14](https://epaper.kek.jp/fel2022/pdf/WEP14.pdf) gives these
+source and accelerating-field parameters:
+
+| Quantity | Published value |
+| --- | --- |
+| Bunch charge; cathode duration; cathode spot size | 250 pC; 3 ps; 0.25 mm |
+| Gun; A1; AH1 field gradient | 56.3; 34.4; 17.3 MV/m |
+| Gun and A1 frequency; AH1 frequency | 1.3 GHz; 3.9 GHz |
+
+Those summary parameters do not specify a complete machine and source input.
+A reproduction also needs matched field maps, positions, RF phases, focusing,
+emission profile and thermal momenta. Record the duration and spot-size
+definitions explicitly. The paper's drift comparison starts with an ASTRA
+distribution at 21 m; Table 1 cannot replace that distribution.
+
+Use the following protocol for an external or CLARA study:
+
+1. Freeze the input files, physical charge, observation plane and slice
+   definition. Record their hashes, software revisions, dtype, device and
+   settings. Compare actual endpoint positions and surviving populations.
+2. Run IBS off and on with identical source draws. Report raw and linearly
+   dechirped slice energy spread separately, together with slice populations,
+   projected and slice emittances. Do not equate dechirped spread with a
+   published observable whose chirp treatment is unspecified.
+3. Refine particle count, collision-cell sizes, time step and space-charge
+   resolution separately. Hold the physical impact cutoff fixed and below the
+   smallest transverse collision cell when isolating numerical refinement;
+   check its consistency with the field solver's unresolved scale. Scan the
+   physical cutoff separately.
+4. Repeat collision seeds and compare both angular models; compare Torch and
+   Warp using common draws on the same device. Report means and uncertainties
+   of off/on differences, plus unpaired fractions and maximum angular
+   variance and pair thermal speed.
+5. Set observable tolerances before the campaign and compare the measured
+   refinement and sampling uncertainty with them. For an emittance change
+   consistent with zero, report an absolute difference and uncertainty rather
+   than a relative error divided by that change. An unmatched machine or a
+   failed refinement study does not establish external agreement.
+
+Run and archive external comparisons in the validation repository. The
+published summary alone is insufficient to claim an E-XFEL reproduction, and
+CLARA convergence is a separate result. These studies remain subject to the
+classical, weak-coupling and thermal-speed limits stated above.
