@@ -58,6 +58,8 @@ Windows `clang-cl` requirement for `torch.compile`.
 4. Push and open a pull request against `main`. Link the issue it closes.
 5. Respond to review. Push follow-up commits rather than force-pushing over
    review history; the maintainers merge with a merge commit.
+6. After the merge, delete the branch. Its commits stay in the history, and the
+   pull request page can restore it. Never delete `main` or `develop`.
 
 Commit messages use a short imperative summary, for example
 `Add per-kind kick counts to RingMap`. Add a body when the reason for the
