@@ -106,7 +106,7 @@ def test_the_conditioning_estimate_is_the_thick_wall_argument_and_warns_beyond_t
 
 def reference_impedance(m, radius, layers, freq, gamma, digits=60):
     """Unit length. Eqs. (2), (6), (7), (9), (11), (19), (20): every boundary condition in one linear system."""
-    mp = pytest.importorskip("mpmath")
+    import mpmath as mp  # installed with torch (through sympy): fail, not skip, if that changes
     with mp.workdps(digits):
         c, mu0, g = mp.mpf(299792458), mp.mpf(MU0), mp.mpf(gamma)
         beta, omega = mp.sqrt(1 - 1 / g**2), 2 * mp.pi * mp.mpf(freq)
@@ -157,6 +157,9 @@ HARD_WALLS = {  # radius, layers, frequency, gamma
     "slow beam, vacuum outside": (2e-3, [(RHO_CU, 0.027, 1e-7), (7e-7, 0.0, 2e-3), (math.inf, 0.0, 1.0)], 2.0, 2.0),
     "metallised ceramic": (10e-3, [(1e-6, 0.0, 5e-7), (1e12, 0.0, 5e-3, 9.0), (7e-7, 0.0, 1.0)], 1.0, 6000.0),
     "coating at high frequency": (5e-3, [(1e-5, 0.0, 1e-6), (RHO_CU, 0.027, 1.0)], 1e9, 100.0),
+    "layer much thicker than the radius": (1e-3, [(7e-7, 0.0, 0.2), (RHO_CU, 0.027, 1.0)], 1.0, 100.0),
+    "lossless dielectric, large argument": (5e-3, [(math.inf, 0.0, 5e-4, 9.5), (RHO_CU, 0.027, 1.0)], 124690858356.6, 100.0),
+    "film in vacuum, very large gamma": (5e-3, [(RHO_CU, 0.027, 1e-9), (math.inf, 0.0, 0.0)], 1e6, 1e8),
 }
 
 
@@ -185,6 +188,43 @@ def test_a_perfectly_conducting_pipe_leaves_the_indirect_space_charge(gamma):
 def test_negative_frequencies_are_the_mirror_image_and_zero_is_undefined(m):
     z = as_complex(SOLVERS[m](copper_pipe(), np.array([-1e9, 0.0, 1e9]), GAMMA))
     assert z[0] == (-1) ** m * z[2].conjugate() and np.isnan(z[1])
+
+
+def test_a_layer_of_infinite_thickness_hides_everything_outside_it():
+    cut_off = copper_pipe(layers=[(RHO_CU, 0.0, math.inf), (7e-7, 0.0, 0.0)])
+    z = as_complex(round_chamber_impedance(cut_off, FREQ, GAMMA))
+    np.testing.assert_array_equal(z, as_complex(round_chamber_impedance(copper_pipe(), FREQ, GAMMA)))
+
+
+def test_a_long_scan_equals_its_parts_and_does_not_share_the_input_array():
+    freq = np.logspace(3, 11, 10_000)  # more than one internal chunk
+    result = round_chamber_impedance(copper_pipe(), freq, GAMMA)
+    picked = [0, 4095, 4096, 9999]
+    np.testing.assert_allclose(as_complex(result)[picked], as_complex(round_chamber_impedance(copper_pipe(), freq[picked], GAMMA)),
+                               rtol=1e-13)
+    freq[0] = 0.0
+    assert result.freq_Hz[0] == 1e3
+
+
+@pytest.mark.parametrize("radius, layer, freq, gamma, message", [
+    (0.0, (RHO_CU, 0.0, 1.0), 1e9, GAMMA, "radius_m"),
+    (math.inf, (RHO_CU, 0.0, 1.0), 1e9, GAMMA, "radius_m"),
+    (1e-2, (0.0, 0.0, 1.0), 1e9, GAMMA, "resistivity"),
+    (1e-2, (RHO_CU, -1.0, 1.0), 1e9, GAMMA, "tau_ps"),
+    (1e-2, (RHO_CU, 0.0, 1.0, math.nan), 1e9, GAMMA, "epsb"),
+    (1e-2, (RHO_CU, 0.0, 1.0), math.inf, GAMMA, "frequencies"),
+    (1e-2, (RHO_CU, 0.0, 1.0), 1e9, 1.0, "gamma"),
+    (1e-2, (RHO_CU, 0.0, 1.0), 1e9, math.inf, "gamma"),
+])
+def test_unusable_inputs_are_refused(radius, layer, freq, gamma, message):
+    with pytest.raises(ValueError, match=message):
+        round_chamber_impedance(RoundChamber("bad", radius, 1.0, [layer]), np.array([freq]), gamma)
+
+
+def test_a_wall_needs_layers_and_non_negative_thicknesses():
+    for layers, message in (([], "at least one layer"), ([(RHO_CU, 0.0, -1.0), (RHO_CU, 0.0, 1.0)], "thickness")):
+        with pytest.raises(ValueError, match=message):
+            round_chamber_impedance(RoundChamber("bad", 1e-2, 1.0, layers), np.array([1e9]), GAMMA)
 
 
 def test_frequency_scan_grids_have_the_requested_spacing_and_refinement():

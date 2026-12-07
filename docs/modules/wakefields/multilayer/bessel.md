@@ -23,7 +23,7 @@ which scipy's `iv`/`kv` already honor for negative order.)
 Both I_n and K_n are holomorphic in z, so PyTorch's complex-autograd
 convention applies directly: `grad_z = grad_output * conj(dI_n/dz)` --
 verified (not assumed) against finite differences via
-`torch.autograd.gradcheck` in `tests/test_multilayer_bessel.py`.
+`torch.autograd.gradcheck` in `tests/test_multilayer_impedance.py`.
 
 ### `_BesselRatioI`
 

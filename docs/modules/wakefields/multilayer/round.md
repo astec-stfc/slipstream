@@ -15,18 +15,18 @@ Each material has the relative permittivity of eq. (2) with a Drude conductivity
 
 The paper multiplies 4x4 matrices from the inside outwards. In double precision that product cancels badly for some multilayer pipes, so the same boundary conditions are solved differently.
 
-- The 2x2 matrix `Y`, defined by `r k^2 (G_theta, E_theta) / (j k) = Y (E_s, G_s)`, is carried from the unbounded layer inwards. It is continuous at interfaces, and exponentially growing terms never appear.
+- The 2x2 matrix `Y`, defined by `r k^2 (G_theta, -E_theta) / (j k) = Y (E_s, G_s)`, is carried from the unbounded layer inwards. It is continuous at interfaces, and exponentially growing terms never appear.
 - `det Y` is carried alongside `Y`. Near a vacuum-like region it is smaller than the products of the entries of `Y` by about `1 / gamma^2` and cannot be recovered from them.
 - A layer is crossed in steps with `ln(r_outer / r_inner) <= 0.5`. Where `|nu r| <= 1`, or the step is thin compared with `1 / |nu|`, the two radial solutions come from a power series in `ln r`. This avoids differences of nearly equal Bessel functions (1 nm coatings) and divisions by `nu^2` (layers near `beta^2 eps1 = 1`). Elsewhere they come from exponentially scaled Bessel functions, with Hankel's asymptotic series for `|z| >= 40`.
 - In the determinant of the final matching to the vacuum field, the terms of order one that cancel down to `1 / gamma^2` (the electric and magnetic images) are removed analytically.
 
 ### Limits and conventions
 
-- Time dependence `exp(+j omega t)`: a thick conducting wall has `Re Z = Im Z > 0`.
+- Time dependence `exp(+j omega t)`: a thick conducting wall has `Re Z = Im Z > 0` at large `gamma`, where its indirect space charge is negligible.
 - Wall impedance is the total impedance minus the direct space charge. It includes the indirect space charge, which for a perfect conductor is `alpha_TM = K_m(k b / gamma) / I_m(k b / gamma)`.
 - The transverse impedance is that of eq. (16), `(j / Q) int (E_x - v B_y) exp(jks) ds`, with no factor `1 / beta`. Divide by `beta` for conventions that include it.
 - Only the monopole longitudinal and dipolar transverse terms are returned. The quadrupolar term of eq. (21), `k Z_long / (2 gamma^2)` per unit test offset, is not returned.
-- Vacuum for `r < radius_m`. Layers are `(rho_ohm_m, tau_ps, thickness_m[, epsb])`, inside outwards; the last is unbounded and its thickness is ignored. `rho = inf` is a dielectric or vacuum. `rho = 0` is rejected; use a very small value for a perfect conductor.
+- Vacuum for `r < radius_m`. Layers are `(rho_ohm_m, tau_ps, thickness_m[, epsb])`, inside outwards; the last is unbounded and its thickness is ignored. A layer of infinite thickness is also unbounded, and the layers outside it are ignored. `rho = inf` is a dielectric or vacuum. `rho = 0` is rejected; use a very small value for a perfect conductor.
 - Non-magnetic, no loss tangents, local Ohm's law (no anomalous skin effect), no surface roughness. Infinite length: no end effects.
 - `gamma > 1`. Negative frequencies follow `Z(-f) = conj(Z(f))` (longitudinal) and `Z(-f) = -conj(Z(f))` (dipole). The result at `f = 0` is `nan`.
 - When `omega b / (gamma v)` is several hundred, the wall is hidden by `exp(-2 omega b / (gamma v))`. Impedances below about 1e-300 ohm lose precision or come out as zero.

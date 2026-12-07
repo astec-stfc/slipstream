@@ -9,7 +9,7 @@ together at one radius::
     r k^2 (w_e, w_g) = Y (e, g)
 
 ``e`` and ``g`` are the radial amplitudes of E_s and G_s = Z0 H_s (eqs. 6, 7), and
-``w_e = G_theta / (j k)``, ``w_g = E_theta / (j k)`` are given by eqs. (11) and (9). All four are
+``w_e = G_theta / (j k)``, ``w_g = -E_theta / (j k)`` are given by eqs. (11) and (9). All four are
 continuous at an interface, so ``Y`` is too. Crossing a layer inwards is a Moebius transformation of
 ``Y`` that contains no exponentially growing quantity.
 
@@ -38,25 +38,33 @@ _ASYMPTOTIC_FROM = 40.0  # |z| from which Hankel's expansion replaces SciPy
 _ASYMPTOTIC_TERMS = 18
 _TAYLOR_TERMS = 24
 _MAX_LOG_STEP = 0.5  # largest ln(r_outer / r_inner) crossed in one step
+_CHUNK = 4096  # frequencies solved at once; bounds the memory of long scans
 _THRESHOLD_GUARD = 1.0e-30  # smallest |nu_hat^2| gamma^2 of the unbounded layer (Cherenkov threshold)
 
 
 def _materials(chamber: RoundChamber) -> list[tuple[float, float, float, float, float]]:
-    """``(inner radius, thickness, conductivity, tau in s, epsb)`` of each layer, inside outwards."""
+    """``(inner radius, thickness, conductivity, tau in s, epsb)`` of each layer, inside outwards.
+
+    The list ends at the unbounded layer: the last one, or the first of infinite thickness.
+    """
     if not chamber.layers:
         raise ValueError("chamber needs at least one layer")
-    if not chamber.radius_m > 0.0:
-        raise ValueError("chamber radius must be positive")
+    if not 0.0 < chamber.radius_m < math.inf:
+        raise ValueError("chamber radius_m must be positive and finite")
     radius = float(chamber.radius_m)
     materials = []
     for number, layer in enumerate(chamber.layers):
         rho, tau_ps, thickness, epsb = layer_fields(layer)
-        last = number == len(chamber.layers) - 1
+        last = number == len(chamber.layers) - 1 or thickness == math.inf
         if not rho > 0.0:
             raise ValueError("layer resistivity must be positive (use inf for a dielectric)")
+        if not (0.0 <= tau_ps < math.inf and math.isfinite(epsb)):
+            raise ValueError("layer tau_ps must be finite and not negative, and epsb finite")
         if not last and not thickness >= 0.0:
             raise ValueError("layer thickness must not be negative")
         materials.append((radius, 0.0 if last else float(thickness), 1.0 / rho, tau_ps * 1e-12, float(epsb)))
+        if last:
+            break
         radius += materials[-1][1]
     return materials
 
@@ -67,8 +75,8 @@ def _kinematics(freq_Hz, gamma: float) -> tuple[np.ndarray, np.ndarray, float]:
     freq = freq[freq > 0.0]
     if not np.all(np.isfinite(freq)):
         raise ValueError("frequencies must be finite")
-    if not gamma > 1.0:
-        raise ValueError("gamma must exceed 1")
+    if not 1.0 < gamma < math.inf:
+        raise ValueError("gamma must be finite and exceed 1")
     beta = math.sqrt((1.0 - 1.0 / gamma) * (1.0 + 1.0 / gamma))
     return freq, 2.0 * np.pi * freq / (beta * C_LIGHT), beta
 
@@ -271,6 +279,7 @@ def estimate_max_bessel_argument(chamber: RoundChamber, freq_Hz: np.ndarray, gam
 
     ``r`` is the outer radius of a layer, and the inner radius of the unbounded last layer.
     """
+    gamma = float(gamma)
     _, k, beta = _kinematics(freq_Hz, gamma)
     materials = _materials(chamber)
     largest = 0.0
@@ -295,12 +304,15 @@ def check_conditioning(chamber: RoundChamber, freq_Hz: np.ndarray, gamma: float,
 
 def _evaluate(m: int, chamber: RoundChamber, freq_Hz, gamma: float, check: bool) -> Impedance:
     """Eq. (19) (m = 0) or eq. (20) / a1 (m = 1), with Z(-f) = (-1)^m conj Z(f) and nan at f = 0."""
-    freq = np.atleast_1d(np.asarray(freq_Hz, dtype=float)).ravel()
+    gamma = float(gamma)
+    freq = np.array(freq_Hz, dtype=float).ravel()  # a copy: the result must not follow the caller's array
     nonzero = np.abs(freq) > 0.0
     magnitude, k, beta = _kinematics(freq, gamma)
     if check:
         check_conditioning(chamber, magnitude, gamma)
-    alpha = _alpha_tm(m, chamber, k, gamma, beta)
+    alpha = np.concatenate([
+        _alpha_tm(m, chamber, k[start:start + _CHUNK], gamma, beta) for start in range(0, max(k.size, 1), _CHUNK)
+    ])
     if m == 0:
         z = 1j * chamber.length_m * MU0 * 2.0 * np.pi * magnitude * alpha / (2.0 * np.pi * (beta * gamma) ** 2)
     else:
