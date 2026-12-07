@@ -49,6 +49,59 @@ def test_linear_optics_closed_form_and_gradient():
     torch.testing.assert_close(grad, fd, rtol=1e-7, atol=1e-9)
 
 
+def analytic_fodo(ring, k_qf):
+    planes = []
+    for sign in (1, -1):
+        M = torch.eye(2, dtype=torch.float64)
+        for s in ring.specs:
+            M = quad_matrix(sign * (k_qf if s.name == "QF" else s.k1), s.length) @ M
+        planes.append(M)
+    return torch.block_diag(*planes)
+
+
+def test_linear_map_matches_analytic_fodo_and_knob_derivative():
+    # 16 kicks: order-6 slicing error 1e-12 (4e-9 at 4). The sextupole has no linear part at the origin.
+    ring = RingMap(fodo().specs, 3e9, device="cpu", dtype=torch.float64, n_kicks=16)
+    k = torch.tensor(1.5, dtype=torch.float64, requires_grad=True)
+    lm = nl.linear_map(ring.with_strengths(k1={"QF": k}), create_graph=True)
+    torch.testing.assert_close(lm.M[:4, :4], analytic_fodo(ring, 1.5), rtol=0, atol=1e-11)
+    grad = torch.stack([torch.autograd.grad(v, k, retain_graph=True)[0] for v in lm.M[:4, :4].flatten()])
+    eps = 1e-6
+    fd = (analytic_fodo(ring, 1.5 + eps) - analytic_fodo(ring, 1.5 - eps)) / (2 * eps)
+    torch.testing.assert_close(grad.reshape(4, 4), fd, rtol=0, atol=1e-7)
+
+
+def test_linear_map_error_is_second_order():
+    ring = fodo()
+    lm = nl.linear_map(ring)
+    z = torch.tensor([1e-3, 2e-4, -8e-4, 1e-4, 0., 1e-3], dtype=torch.float64)
+    big, small = ((lm(s * z) - ring.turn(s * z))[:4].norm() for s in (1.0, 0.5))
+    assert 3.5 < big / small < 4.5
+
+
+def test_linear_map_sections_compose_about_an_off_axis_orbit():
+    ring = fodo().with_alignments(dx={"QF": torch.tensor(1e-3, dtype=torch.float64)})
+    full = nl.linear_map(ring)
+    first = nl.linear_map(ring, stop=7)
+    second = nl.linear_map(ring, origin=first.image, start=7)
+    z = torch.tensor([[1e-3, 0., 5e-4, 0., 0., 1e-4], [0., 1e-4, 0., 0., 0., 0.]], dtype=torch.float64)
+    assert full.image[0].abs() > 1e-5
+    torch.testing.assert_close(second(first(z)), full(z), rtol=0, atol=1e-14)
+    torch.testing.assert_close(full(torch.zeros_like(z)), ring.turn(torch.zeros_like(z)), rtol=0, atol=1e-14)
+
+
+@pytest.mark.parametrize("kwargs", [{"start": -1}, {"start": 3, "stop": 3}, {"stop": 99}, {"origin": [0.0] * 4}])
+def test_linear_map_rejects_bad_arguments(kwargs):
+    with pytest.raises(ValueError, match="start|origin"):
+        nl.linear_map(fodo(), **kwargs)
+
+
+def test_linear_map_of_double_single_ring_is_float64():
+    ref = fodo()
+    ds = RingMap(ref.specs, 3e9, device="cpu", n_kicks=4, double_single=True)
+    torch.testing.assert_close(nl.linear_map(ds).M, nl.linear_map(ref).M, rtol=0, atol=1e-14)
+
+
 def test_naff_batched_frequency_and_gradient():
     n = torch.arange(512, dtype=torch.float64)
     q = torch.tensor([.231234, .374321], dtype=torch.float64, requires_grad=True)
