@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Document injector IBS external-reference observables, missing reproduction inputs and convergence protocol (#24).
+- Document injector IBS external-reference observables, missing reproduction inputs and convergence protocol (#24, #91).
 
 ## 1.2.2
 
