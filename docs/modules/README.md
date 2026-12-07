@@ -50,7 +50,7 @@ API stubs describe definitions; runnable task examples are in the [main guides](
 
 ## wakefields
 
-- [chambers](wakefields/chambers.md): Stores round/flat chamber geometry, section length and material layers.
+- [chambers](wakefields/chambers.md): Stores round chamber geometry, section length and material layers.
 - [impedance](wakefields/impedance.md): Stores frequency-domain longitudinal impedance as real and imaginary ohms on a shared Hz grid.
 - [longrange](wakefields/longrange.md): High-Q resonators accumulate decaying/rotating interbunch voltage phasors with `lambda=(i-1/(2Q))*omega_r`.
 - [shortrange](wakefields/shortrange.md): Constructs a Gaussian-probe wake from impedance via inverse Fourier transformation, enforcing `Z(-omega)=conj(Z(omega))`.
@@ -93,7 +93,6 @@ API stubs describe definitions; runnable task examples are in the [main guides](
 
 ## wakefields/multilayer
 
-- [bessel](wakefields/multilayer/bessel.md): Complex modified Bessel functions use SciPy forward evaluation and exact recurrence derivatives for PyTorch complex autograd.
 - [round](wakefields/multilayer/round.md): Matches nonmagnetic multilayer cylindrical fields using Drude-relaxation resistivity and background permittivity.
-- [package exports](wakefields/multilayer/__init__.md): Provides round multilayer matching and complex Bessel primitives.
+- [package exports](wakefields/multilayer/__init__.md): Provides round multilayer field matching.
 

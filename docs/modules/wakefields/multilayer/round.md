@@ -87,7 +87,7 @@ def round_chamber_dipole_impedance(chamber: RoundChamber, freq_Hz: np.ndarray, g
 
 ### `estimate_max_bessel_argument`
 
-The largest `|nu r|` over frequencies and material layers, where `r` is the outer radius of the layer, or the inner radius of the unbounded last layer. The vacuum inside the pipe is not included.
+The largest `|nu r|` over frequencies and material layers, where `r` is the outer radius of the layer, or the inner radius of the unbounded last layer. The vacuum inside the pipe and layers of zero thickness are not included.
 
 ### `check_conditioning`
 

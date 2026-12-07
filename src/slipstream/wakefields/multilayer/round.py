@@ -277,13 +277,16 @@ def _alpha_tm(m: int, chamber: RoundChamber, k, gamma: float, beta: float) -> np
 def estimate_max_bessel_argument(chamber: RoundChamber, freq_Hz: np.ndarray, gamma: float) -> float:
     """Largest ``|nu r|`` over frequencies and layers.
 
-    ``r`` is the outer radius of a layer, and the inner radius of the unbounded last layer.
+    ``r`` is the outer radius of a layer, and the inner radius of the unbounded last layer. Layers of
+    zero thickness are left out.
     """
     gamma = float(gamma)
     _, k, beta = _kinematics(freq_Hz, gamma)
     materials = _materials(chamber)
     largest = 0.0
-    for radius, thickness, sigma, tau, epsb in materials:
+    for number, (radius, thickness, sigma, tau, epsb) in enumerate(materials):
+        if thickness == 0.0 and number < len(materials) - 1:
+            continue  # the solver skips it too
         _, _, nu_hat = _layer_medium(k * beta * C_LIGHT, gamma, beta, sigma, tau, epsb)
         largest = max(largest, float(np.max(np.abs(k * nu_hat) * (radius + thickness), initial=0.0)))
     return largest
@@ -291,6 +294,11 @@ def estimate_max_bessel_argument(chamber: RoundChamber, freq_Hz: np.ndarray, gam
 
 def check_conditioning(chamber: RoundChamber, freq_Hz: np.ndarray, gamma: float, warn_factor: float = 1.0) -> None:
     """Warn (``RuntimeWarning``) if ``|nu r|`` exceeds ``warn_factor * VALIDATED_MAX_ARGUMENT``."""
+    _warn_if_beyond(chamber, freq_Hz, gamma, warn_factor, stacklevel=3)
+
+
+def _warn_if_beyond(chamber: RoundChamber, freq_Hz, gamma: float, warn_factor: float, stacklevel: int) -> None:
+    """``check_conditioning``; ``stacklevel`` makes the warning name the line of the public call."""
     argument = estimate_max_bessel_argument(chamber, freq_Hz, gamma)
     limit = warn_factor * VALIDATED_MAX_ARGUMENT
     if argument > limit:
@@ -298,7 +306,7 @@ def check_conditioning(chamber: RoundChamber, freq_Hz: np.ndarray, gamma: float,
             f"Largest Bessel argument |nu r| = {argument:.3g} of chamber '{chamber.name}' exceeds {limit:.3g}; "
             f"the accuracy of the multilayer solver is only claimed up to {VALIDATED_MAX_ARGUMENT:.3g}.",
             RuntimeWarning,
-            stacklevel=2,
+            stacklevel=stacklevel,
         )
 
 
@@ -309,7 +317,7 @@ def _evaluate(m: int, chamber: RoundChamber, freq_Hz, gamma: float, check: bool)
     nonzero = np.abs(freq) > 0.0
     magnitude, k, beta = _kinematics(freq, gamma)
     if check:
-        check_conditioning(chamber, magnitude, gamma)
+        _warn_if_beyond(chamber, magnitude, gamma, 1.0, stacklevel=4)
     alpha = np.concatenate([
         _alpha_tm(m, chamber, k[start:start + _CHUNK], gamma, beta) for start in range(0, max(k.size, 1), _CHUNK)
     ])

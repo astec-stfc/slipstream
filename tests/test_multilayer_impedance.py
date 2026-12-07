@@ -1,21 +1,16 @@
-"""Resistive-wall impedance of the multilayer round chamber, and its Bessel building blocks.
+"""Resistive-wall impedance of the multilayer round chamber.
 
-The references are the thick-wall resistive-wall formulas (Chao; Mounet's IW2D note), the Wronskian and recurrence
-identities of the modified Bessel functions, the indirect space charge of a perfectly conducting pipe, and a
-high-precision solution of all continuity conditions (Mounet and Metral, IPAC'10, TUPD050) as one linear system.
+The references are the thick-wall resistive-wall formulas (Chao; Mounet's IW2D note), the indirect space charge of
+a perfectly conducting pipe, and a high-precision solution of all continuity conditions (Mounet and Metral, IPAC'10, TUPD050) as one linear system.
 """
 import math
 import warnings
 
 import numpy as np
 import pytest
-import torch
 from scipy.special import iv, kv
 
 from slipstream.wakefields.chambers import FreqScan, RoundChamber, layer_fields
-from slipstream.wakefields.multilayer.bessel import (
-    bessel_i_ratio, bessel_k_ratio, modified_bessel_i, modified_bessel_i_hat, modified_bessel_k, modified_bessel_k_hat,
-)
 from slipstream.wakefields.multilayer.round import (
     check_conditioning, estimate_max_bessel_argument, round_chamber_dipole_impedance, round_chamber_impedance,
 )
@@ -25,7 +20,6 @@ MU0 = 1.25663706212e-6
 RHO_CU = 1.7e-8  # ohm m
 GAMMA = 1e4
 FREQ = np.array([1e7, 1e8, 1e9, 1e10])  # skin depth well below the 10 mm pipe radius and omega b / (gamma c) << 1
-Z_ARGS = torch.tensor([0.7 + 0.3j, 2.0 + 1.5j, 5.0 - 2.0j, 30.0 + 10.0j], dtype=torch.complex128)
 
 
 def copper_pipe(radius=10e-3, length=1.0, rho=RHO_CU, layers=None):
@@ -34,32 +28,6 @@ def copper_pipe(radius=10e-3, length=1.0, rho=RHO_CU, layers=None):
 
 def as_complex(impedance):
     return impedance.ReZ_ohm + 1j * impedance.ImZ_ohm
-
-
-@pytest.mark.parametrize("n", [0, 1, 2])
-def test_modified_bessel_functions_obey_the_wronskian_and_the_ratio_and_scaled_forms(n):
-    z = Z_ARGS
-    wronskian = modified_bessel_i(n, z) * modified_bessel_k(n + 1, z) + modified_bessel_i(n + 1, z) * modified_bessel_k(n, z)
-    torch.testing.assert_close(wronskian * z, torch.ones_like(z), rtol=0, atol=1e-13)  # I_n K_n+1 + I_n+1 K_n = 1/z
-    torch.testing.assert_close(bessel_i_ratio(n + 1, z), modified_bessel_i(n, z) / modified_bessel_i(n + 1, z), rtol=1e-12, atol=0)
-    torch.testing.assert_close(bessel_k_ratio(n + 1, z), modified_bessel_k(n, z) / modified_bessel_k(n + 1, z), rtol=1e-12, atol=0)
-    torch.testing.assert_close(modified_bessel_i_hat(n, z), modified_bessel_i(n, z) * torch.exp(-z), rtol=1e-12, atol=0)
-    torch.testing.assert_close(modified_bessel_k_hat(n, z), modified_bessel_k(n, z) * torch.exp(z), rtol=1e-12, atol=0)
-
-
-def test_scaled_bessel_functions_follow_the_large_argument_asymptotes_without_overflow():
-    z = torch.tensor([1e4 + 3e3j], dtype=torch.complex128)  # exp(z) would overflow I_n and underflow K_n
-    assert (modified_bessel_i_hat(1, z) * torch.sqrt(2 * math.pi * z)).item() == pytest.approx(1.0, abs=1e-3)  # I_n ~ e^z / sqrt(2 pi z)
-    assert (modified_bessel_k_hat(1, z) / torch.sqrt(math.pi / (2 * z))).item() == pytest.approx(1.0, abs=1e-3)  # K_n ~ sqrt(pi / 2z) e^-z
-
-
-@pytest.mark.parametrize("function", [
-    lambda z: modified_bessel_i(1, z), lambda z: modified_bessel_k(1, z), lambda z: bessel_i_ratio(1, z),
-    lambda z: bessel_k_ratio(2, z), lambda z: modified_bessel_i_hat(1, z), lambda z: modified_bessel_k_hat(0, z),
-])
-def test_bessel_derivatives_match_finite_differences(function):
-    z = torch.tensor([1.3 + 0.4j, 0.8 + 1.1j], dtype=torch.complex128, requires_grad=True)
-    assert torch.autograd.gradcheck(function, (z,), eps=1e-6, atol=1e-6, rtol=1e-5)
 
 
 def test_thick_wall_impedance_is_the_resistive_wall_formula_and_inductive():
@@ -225,6 +193,18 @@ def test_a_wall_needs_layers_and_non_negative_thicknesses():
     for layers, message in (([], "at least one layer"), ([(RHO_CU, 0.0, -1.0), (RHO_CU, 0.0, 1.0)], "thickness")):
         with pytest.raises(ValueError, match=message):
             round_chamber_impedance(RoundChamber("bad", 1e-2, 1.0, layers), np.array([1e9]), GAMMA)
+
+
+@pytest.mark.parametrize("call", [check_conditioning, round_chamber_impedance, round_chamber_dipole_impedance])
+def test_the_large_argument_warning_names_the_calling_line(call):
+    with pytest.warns(RuntimeWarning, match="Bessel argument") as record:
+        call(copper_pipe(), np.array([1e15]), GAMMA)
+    assert record[0].filename == __file__
+
+
+def test_a_layer_of_zero_thickness_does_not_count_towards_the_argument():
+    padded = copper_pipe(layers=[(1e-30, 0.0, 0.0), (RHO_CU, 0.0, 1.0)])
+    assert estimate_max_bessel_argument(padded, FREQ, GAMMA) == estimate_max_bessel_argument(copper_pipe(), FREQ, GAMMA)
 
 
 def test_frequency_scan_grids_have_the_requested_spacing_and_refinement():

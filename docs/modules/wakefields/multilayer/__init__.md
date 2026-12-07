@@ -4,7 +4,7 @@
 
 ## Physics
 
-Provides round multilayer matching and complex Bessel primitives.
+Provides round multilayer field matching.
 
 ## Usage
 

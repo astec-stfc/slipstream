@@ -4,7 +4,7 @@
 
 ## Physics
 
-Stores round/flat chamber geometry, section length and material layers. Layers encode resistivity, relaxation time in ps, thickness in metres and optional background permittivity.
+Stores round chamber geometry, section length and material layers. Layers encode resistivity, relaxation time in ps, thickness in metres and optional background permittivity.
 
 ### Limits and conventions
 
@@ -12,14 +12,12 @@ Stores round/flat chamber geometry, section length and material layers. Layers e
 
 ## Usage
 
-Construct `RoundChamber`/`FlatChamber` and a `FreqScan`; `build_freq_hz` generates the frequency grid. `layer_fields` normalizes three/four-value layer tuples.
+Construct a `RoundChamber` and a `FreqScan`; `build_freq_hz` generates the frequency grid. `layer_fields` normalizes three/four-value layer tuples.
 
 ### API reference
 
 ```python
 class RoundChamber:
-    ...
-class FlatChamber:
     ...
 def layer_fields(layer: tuple) -> tuple[float, float, float, float]: ...
 class FreqScan:

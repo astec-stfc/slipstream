@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Remove `wakefields.multilayer.flat` and `wakefields.multilayer.yokoya` (`flat_chamber_impedance`, `flat_chamber_impedances`, `FlatImpedances`, `yokoya_elliptic_factors`). `Apertures` results do not change: the longitudinal factor it used was always one.
+- Remove `FlatChamber` and the modules `wakefields.multilayer.flat`, `.yokoya` and `.bessel` with their functions. `Apertures` results do not change: the longitudinal factor it used was always one.
 - Rewrite `wakefields.multilayer.round` from the Mounet-Metral papers. This fixes `round_chamber_dipole_impedance`, which was wrong (or `nan`) for walls with dielectric or vacuum layers; recompute dipole results for such walls. For metal walls it was about 0.01 % off at `gamma` 1e5. Longitudinal results agree to 1e-6. Unusable inputs now raise `ValueError`, and the large-argument warning starts at 1e6 instead of 7e5 (#92).
 - Add `THIRD_PARTY_NOTICES` for the routines derived from elegant.
 
