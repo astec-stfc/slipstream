@@ -3,9 +3,14 @@
 ## Unreleased
 
 - Add `analysis.nonlinear.linear_map`: linearize a turn or a section once and reuse the 6x6 map for small-amplitude work; opt-in, existing results do not change (#46, #96).
-- Remove `FlatChamber` and the modules `wakefields.multilayer.flat`, `.yokoya` and `.bessel` with their functions. `Apertures` results do not change: the longitudinal factor it used was always one.
-- Rewrite `wakefields.multilayer.round` from the Mounet-Metral papers. This fixes `round_chamber_dipole_impedance`, which was wrong (or `nan`) for walls with dielectric or vacuum layers; recompute dipole results for such walls. For metal walls it was about 0.01 % off at `gamma` 1e5. Longitudinal results agree to 1e-6. Unusable inputs now raise `ValueError`, and the large-argument warning starts at 1e6 instead of 7e5 (#92).
-- Add `THIRD_PARTY_NOTICES` for the routines derived from elegant.
+
+## 1.3.0
+
+This release removes public names: `FlatChamber` and the modules `wakefields.multilayer.flat`, `.yokoya` and `.bessel`. Recompute stored `round_chamber_dipole_impedance` results for walls with dielectric or vacuum layers.
+
+- Remove `FlatChamber` and the modules `wakefields.multilayer.flat`, `.yokoya` and `.bessel` with their functions. `Apertures` results do not change: the longitudinal factor it used was always one (#93).
+- Rewrite `wakefields.multilayer.round` from the Mounet-Metral papers. This fixes `round_chamber_dipole_impedance`, which was wrong (or `nan`) for walls with dielectric or vacuum layers; recompute dipole results for such walls. For metal walls it was about 0.01 % off at `gamma` 1e5. Longitudinal results agree to 1e-6. Unusable inputs now raise `ValueError`, and the large-argument warning starts at 1e6 instead of 7e5 (#92, #93).
+- Add `THIRD_PARTY_NOTICES` for the routines derived from elegant (#93).
 
 ## 1.2.2
 
