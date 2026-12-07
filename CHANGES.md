@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Document injector IBS external-reference observables, missing reproduction inputs and convergence protocol (#24, #91).
+- Document injector IBS reference inputs and convergence protocol, and link the matched-screen validation studies (#24, #91; [validation #24](https://github.com/astec-stfc/slipstream-validation/pull/24)).
 
 ## 1.2.2
 

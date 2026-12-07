@@ -156,6 +156,12 @@ injector/YAML/default-off integration. These synthetic checks do not reproduce
 the European XFEL or SwissFEL measurements. A real machine study needs matched
 field maps, source, cutoff and grid/particle/time convergence.
 
+A standalone matched-screen study and its frozen CLARA screening evidence are available in
+[the validation review](https://github.com/astec-stfc/slipstream-validation/pull/24).
+It records actual source hashes, fixed screen planes, common slice edges and collision-seed
+uncertainties. The initial screening remains sensitive to particles, collision cells and field
+resolution; numerical convergence and a matched external comparison remain open.
+
 The optional parent workbench's CLARA runner supports `--ibs`, `--no-ibs`
 and `--ibs-comparison --ibs-cell-size-m DX DY DZ`. The comparison uses float64
 for both runs, fixes source/subsampling seeds, labels off/on curves and saves
