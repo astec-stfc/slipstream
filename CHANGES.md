@@ -1,5 +1,9 @@
 # Changes
 
+## Unreleased
+
+- Document injector IBS reference inputs and convergence protocol, and link the matched-screen validation studies (#24, #91; [validation #24](https://github.com/astec-stfc/slipstream-validation/pull/24)).
+
 ## 1.3.0
 
 This release removes public names: `FlatChamber` and the modules `wakefields.multilayer.flat`, `.yokoya` and `.bessel`. Recompute stored `round_chamber_dipole_impedance` results for walls with dielectric or vacuum layers.
