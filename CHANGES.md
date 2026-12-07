@@ -1,5 +1,9 @@
 # Changes
 
+## Unreleased
+
+- Add `analysis.nonlinear.linear_map`: linearize a turn or a section once and reuse the 6x6 map for small-amplitude work; opt-in, existing results do not change (#46, #96).
+
 ## 1.3.0
 
 This release removes public names: `FlatChamber` and the modules `wakefields.multilayer.flat`, `.yokoya` and `.bessel`. Recompute stored `round_chamber_dipole_impedance` results for walls with dielectric or vacuum layers.

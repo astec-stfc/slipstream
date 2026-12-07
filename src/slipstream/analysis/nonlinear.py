@@ -2,6 +2,7 @@
 detuning, dynamic aperture and frequency-map diffusion. See docs/modules/analysis/nonlinear.md."""
 from __future__ import annotations
 
+import copy
 import math
 from typing import NamedTuple
 
@@ -95,6 +96,47 @@ def linear_optics(ring: RingMap, delta: float = 0.0, create_graph: bool = False)
     Qx, bx, ax = _plane(M[0:2, 0:2])
     Qy, by, ay = _plane(M[2:4, 2:4])
     return LinearOptics(co, M, Qx, Qy, bx, ax, by, ay)
+
+
+class LinearMap(NamedTuple):
+    """First-order map ``state -> image + M (state - origin)`` of a ring or section."""
+
+    M: torch.Tensor  # (6, 6) Jacobian at ``origin``
+    origin: torch.Tensor  # (6,) expansion point at the entrance
+    image: torch.Tensor  # (6,) full transport of ``origin`` to the exit
+
+    def __call__(self, state: torch.Tensor) -> torch.Tensor:
+        state = state.to(self.M.device, self.M.dtype)  # as RingMap.track
+        return self.image + (state - self.origin) @ self.M.T
+
+
+def linear_map(
+    ring: RingMap, origin: torch.Tensor | None = None, start: int = 0, stop: int | None = None,
+    create_graph: bool = False,
+) -> LinearMap:
+    """Linearize elements ``start:stop`` (default: one turn) once, for repeated small-amplitude use.
+    ``origin`` is the canonical ``(6,)`` entrance state to expand about (default zero). The neglected terms are
+    second order in ``state - origin``: no chromaticity, detuning, aperture or losses.
+    ``create_graph=True`` keeps ``M`` and ``image`` differentiable in the ring's tensor strengths."""
+    device = ring.device
+    if ring.double_single:
+        if create_graph:
+            raise ValueError("create_graph needs a ring without double_single, which keeps no strength gradients")
+        ring = ring.float64_reference()
+    n = len(ring.params)
+    stop = n if stop is None else stop
+    if not 0 <= start < stop <= n:
+        raise ValueError(f"start and stop must satisfy 0 <= start < stop <= {n}, got start={start}, stop={stop}")
+    section = copy.copy(ring)
+    section.params = ring.params[start:stop]
+    origin = torch.as_tensor([0.0] * 6 if origin is None else origin, dtype=ring.dtype, device=ring.device)
+    if origin.shape != (6,):
+        raise ValueError(f"origin must have shape (6,), got {tuple(origin.shape)}")
+    origin = (origin if create_graph else origin.detach()).clone()  # never share the caller's storage
+    M = _jacobian(section, origin, create_graph)
+    with torch.set_grad_enabled(create_graph):
+        image = section.turn(origin, eager=True)
+    return LinearMap(M.to(device), origin.to(device), image.to(device))
 
 
 class CoupledOptics(NamedTuple):

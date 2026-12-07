@@ -50,7 +50,7 @@ pair,
 
 ## Usage
 
-Construct a `RingMap`, then use `closed_orbit`, `linear_optics`/`coupled_optics`, `chromaticity`, `tunes`, `detuning`, `dynamic_aperture` or `frequency_map`. `naff_harmonics` extracts successive lines; `spectral_lines` fits specified frequencies.
+Construct a `RingMap`, then use `closed_orbit`, `linear_optics`/`coupled_optics`, `linear_map`, `chromaticity`, `tunes`, `detuning`, `dynamic_aperture` or `frequency_map`. `naff_harmonics` extracts successive lines; `spectral_lines` fits specified frequencies.
 
 ### API reference
 
@@ -59,6 +59,9 @@ class LinearOptics:
     ...
 def closed_orbit(ring: RingMap, delta: float=0.0, iters: int=8, create_graph: bool=False) -> torch.Tensor: ...
 def linear_optics(ring: RingMap, delta: float=0.0, create_graph: bool=False) -> LinearOptics: ...
+class LinearMap:
+    ...
+def linear_map(ring: RingMap, origin: torch.Tensor | None=None, start: int=0, stop: int | None=None, create_graph: bool=False) -> LinearMap: ...
 class CoupledOptics:
     ...
 def coupled_optics(ring: RingMap, delta: float=0.0, create_graph: bool=False) -> CoupledOptics: ...
@@ -80,6 +83,62 @@ def frequency_map(ring: RingMap, x_range: tuple[float, float], y_range: tuple[fl
 def naff_harmonics(z: torch.Tensor, n_harmonics: int=3, **naff_kw) -> tuple[torch.Tensor, torch.Tensor]: ...
 def spectral_lines(z: torch.Tensor, frequencies: torch.Tensor) -> torch.Tensor: ...
 ```
+
+### `linear_map`
+
+Opt-in shortcut for linear work: linearize once, then apply a 6x6 matrix
+instead of tracking every element.
+
+```python
+orbit = nl.closed_orbit(ring)
+one_turn = nl.linear_map(ring, origin=orbit)
+for _ in range(1000):
+    state = one_turn(state)  # (..., 6); converted to the map's device and dtype
+```
+
+The result is `image + M (state - origin)`, in canonical
+`(x, px, y, py, tau, delta)`. `start` and `stop` are element indices
+(`0 <= start < stop`, `stop` excluded), and `origin` is the state at element `start` (default zero). Pass
+the closed orbit for a ring with corrector kicks or misalignments. To chain two
+sections, expand the second about the `image` of the first. The map is a
+snapshot: call `linear_map` again after changing a strength. With
+`create_graph=True`, `M` and `image` are differentiable in tensor strengths. A
+`double_single` ring is linearized by its `float64_reference()`, giving a
+float64 map on the ring's device; it does not support `create_graph=True`.
+
+**Validity.** The map neglects every term of second and higher order in
+`state - origin`. It therefore has no chromaticity, amplitude detuning,
+resonances, aperture or losses: use `RingMap.track` for detuning, dynamic
+aperture, frequency maps and any long-term stability question. The phase error
+grows with the number of turns, about `2 pi N dQ` for a tune shift `dQ` that
+the full map has and the linear map does not. For off-momentum work, build one
+map per `delta` with `origin=nl.closed_orbit(ring, delta)`. Like `RingMap`, it
+has no RF, radiation or wakes.
+
+Largest position error after one turn against full tracking, on the example MLS
+ring (`examples/nonlinear_optimisation.py`, 629 MeV, `n_kicks=4`, CPU float64),
+with offsets from the closed orbit at the ring start:
+
+| Offset | Position error |
+| --- | --- |
+| `x`, `y` = 1 um | 3e-11 m |
+| `x`, `y` = 10 um | 3e-9 m |
+| `x`, `y` = 100 um | 3e-7 m |
+| `x`, `y` = 1 mm | 3e-5 m |
+| `delta` = 1e-4 | 2e-7 m |
+| `delta` = 1e-3 | 2e-5 m |
+
+These numbers belong to that ring. For another lattice, compare
+`one_turn(state)` with `ring.turn(state)` at your largest amplitude and `delta`.
+
+**Precision.** The matrix takes the dtype of the ring. On the same ring a
+float32 matrix differs from the float64 one by up to 2e-5 in an element, and
+repeated application accumulates it: build in float64 for many turns.
+
+**Cost.** Same ring, 10 000 particles, per turn: CPU float64, one thread,
+about 200 ms full and 0.3 ms linear; RTX 3050 with the Warp turn, 12 ms and
+0.10 ms in float64, 1.1 ms and 0.06 ms in float32. Building the map on the CPU
+took 1.7 s, repaid after about 10 turns at this particle count.
 
 ### `coupled_optics`
 

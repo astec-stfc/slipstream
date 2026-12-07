@@ -37,6 +37,8 @@ one-turn Jacobian, fractional tunes and observation-point beta/alpha.
 It rejects transverse coupling; use `coupled_optics` and `coupled_signals`
 for stable symplectic normal modes. Mode labels are sorted by tune and can
 change at crossings. These frozen-energy optics do not describe RF coupling.
+For small-amplitude work that needs only the first-order map,
+[`linear_map`](modules/analysis/nonlinear.md#linear_map) builds it once for reuse.
 
 `RingTrackResult.loss_turn` is zero based, with `-1` for survivors. Lost
 slots remain present and are set to zero. Records have shape `(T, ..., 4)`

@@ -30,7 +30,7 @@ use case.
 - [ ] Graph-capturable, gradient-safe collective effects, including the retarded CSR drift and Warp kernels (#2, #42)
 - [ ] Warp whole-turn ring kernel: real-lattice parity and cold-start cost (#40)
 - [ ] CSR kernel: promote or retire the sub-quadratic candidate (#41)
-- [ ] Reuse a linear map for linear workloads (#46)
+- [x] Reuse a linear map for linear workloads (#46)
 - [ ] Differentiable injector follow-ons (#44)
 
 ## Physics reach
