@@ -14,6 +14,7 @@ use case.
 - [x] Wake tables from an impedance wrapped the low-frequency part around the FFT window (#73, #79)
 - [x] A displaced bend left at the wrong position and time of flight (#84, #85)
 - [x] The lumped ring RF kick followed a fiducial or RF error with its loss baseline (#86, #87)
+- [x] LAURA import under-applied cavity wakes, accelerated in deflecting cavities and dropped magnet fields (#100)
 
 ## Validation of existing physics
 

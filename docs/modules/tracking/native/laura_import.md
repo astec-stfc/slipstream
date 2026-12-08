@@ -6,18 +6,31 @@
 
 Maps LAURA section records into the native element specification used for linac transport. Magnetic/RF parameters and optional structure wakes retain the same physical interpretation as the lattice importer.
 
+### CSR bends
+
+A bend gets `csr=True` when its LAURA `simulation.csr_enable` is on, which is the LAURA default and the rule LAURA's elegant export uses to
+write `CSRCSBEND`. `csr_bends=[names]` replaces that rule with exactly the named bends (case-insensitive, `()` for none); a name that is not a
+bend of the section raises `ValueError`. The drifts after a CSR bend carry its wake, as in `parse_elegant_lattice`. No CSR is applied unless
+`LinacTracker(csr=True)` is also set.
+
 ### Limits and conventions
 
 - Unsupported elements follow the current mapper's fallback rules; a drift is not a substitute for the original element's missing physics.
+- A powered deflecting or crab cavity raises `NotImplementedError`; with zero amplitude it is a drift.
+- A wake switched off in LAURA (`simulation.wakefield_enable=False`) is not loaded.
+- `linac_twiss_table` ignores `tilt` ([#102](https://github.com/astec-stfc/slipstream/issues/102)), so it misreports rolled magnets.
+- Magnet offsets, pitch, yaw and bend roll errors are not imported (a warning names the magnet). The magnet's own roll (`tilt`) is.
+- Bend `synch_rad`/`isr` stay off and the edge model stays `edge1_effects=edge2_effects=1`, whatever LAURA's elegant export writes.
+- 2D and 3D field maps are not supported (`field_from_laura_hdf5` raises `NotImplementedError`).
 
 ## Usage
 
-Use `parse_laura_lattice(machine_module, section_name, load_wakes=True)`. LAURA and its lattice packages are optional dependencies imported by this module.
+Use `parse_laura_lattice(machine_module, section_name, load_wakes=True, csr_bends=None)`. LAURA and its lattice packages are optional dependencies imported by this module.
 
 ### API reference
 
 ```python
-def parse_laura_lattice(machine_module, section_name: str, load_wakes: bool=True) -> list[ElementSpec]: ...
+def parse_laura_lattice(machine_module, section_name: str, load_wakes: bool=True, csr_bends: Iterable[str] | None=None) -> list[ElementSpec]: ...
 ```
 
 ### `parse_laura_lattice`
@@ -25,7 +38,7 @@ def parse_laura_lattice(machine_module, section_name: str, load_wakes: bool=True
 Real per-element linac list for `LinacTracker`, in beamline order --
 the LAURA-sourced equivalent of `lattice_import.parse_elegant_lattice`.
 
-Dispatch mirrors `parse_elegant_lattice` exactly: quadrupole/sextupole/
+Dispatch follows `parse_elegant_lattice`: quadrupole/sextupole/
 dipole/RF-cavity keep their real physics, anything else with nonzero
 length becomes a plain drift (correctors, apertures, diagnostics --
 real elegant CLARA `.lte` files have no transport model for these
@@ -39,20 +52,19 @@ one, is read directly from LAURA's own HDF5 wakefield format (see
 (e.g. to inspect geometry only, or if a wake file is temporarily
 unavailable).
 
+Magnet gradient, roll, fringe gap (`hgap`, `fint`, `edge_order`) and CSR numerics (`csr_bins`,
+`csr_sg_halfwidth`, `csr_n_slices`) are read from each magnet's own LAURA elegant declaration, so they
+follow LAURA's export defaults. A cavity's `cell_length` comes from the LAURA cavity: its wake tables are
+per cell.
+
 #### Parameters
 machine_module
-    e.g. `laura_lattices.CLARA` -- passed straight to `LAURA(lattice=...)`.
+    e.g. `laura_lattices.CLARA` -- passed to `LAURA(lattice=...)`; or an existing `LAURA` object, to import
+    its current (possibly modified) state.
 section_name
     e.g. `"S02"` -- a key of `LAURA(...).sections`.
 
 ## Numerical and implementation notes
-
-### `_to_element_spec`
-
-LAURA has no CSRCSBEND-vs-plain-CSBEND equivalent (both are
-ASTRA/elegant-side-only quantities) -- csr=False (the ElementSpec
-default). Enable CSR explicitly in the resulting native specifications
-when the study requires it.
 
 ### `_to_element_spec`
 
