@@ -136,8 +136,9 @@ def test_elegant_rftm110_and_rfdf_import(tmp_path):
     assert audit == []
 
 
-# elegant 2026.3.0, one zero-length RFDF with VOLTAGE=1e6, FREQUENCY=2998.5e6, PHASE=30 at pc = 100 MeV: (x [m], arrival after the bunch mean
-# [s], xp, delta). RFTM110 gives the same to the digits kept for x = 0.
+# elegant 2026.3.0, one zero-length RFDF with VOLTAGE=1e6, FREQUENCY=2998.5e6, PHASE=30 at pc = 100 MeV:
+# (x [m], arrival after the bunch mean [s], xp, delta). Live RFTM110 runs of the same particles differ from these
+# by at most 0.2 % in xp and 3e-7 in delta.
 ELEGANT_RFDF = [
     (0.0, 0.0, 8.66025210e-03, 3.74992801e-05),
     (0.0, 20e-12, 6.21295353e-03, 1.93002095e-05),
@@ -152,15 +153,15 @@ def test_imported_phase_and_signs_match_elegant(tmp_path, kind):
     lte = tmp_path / "tdc.lte"
     lte.write_text(f"TD: {kind}, VOLTAGE=1e6, FREQUENCY=2998.5e6, PHASE=30\nLN: LINE=(TD)\n")
     pc = 100e6
-    tracker = LinacTracker(parse_elegant_lattice(lte, "LN"), math.hypot(pc, MC2), device="cpu", dtype=F64, compile=False,
-                           always_change_p0=False)
+    specs = parse_elegant_lattice(lte, "LN")
+    tracker = LinacTracker(specs, math.hypot(pc, MC2), device="cpu", dtype=F64, compile=False, always_change_p0=False)
     x, dt, xp, delta = (torch.tensor(column, dtype=F64) for column in zip(*ELEGANT_RFDF))
     state = torch.zeros(len(x), 6, dtype=F64)
     state[:, 0], state[:, 4] = x, C_LIGHT * dt
     out, _ = tracker.track(state)
     slope = out[:, 1] / torch.sqrt((1.0 + out[:, 5]) ** 2 - out[:, 1] ** 2)
     assert torch.allclose(slope, xp, rtol=3e-3, atol=0.0)  # the crest-referred phase and the sign against arrival time
-    # elegant's momentum gains xp^2 / 2 by adding the kick at fixed pz; the rest is the Panofsky-Wenzel change from the offset
+    # elegant adds the kick at fixed pz, so its momentum gains xp^2 / 2; the rest is the Panofsky-Wenzel term
     assert torch.allclose(out[:, 5], delta - xp**2 / 2, rtol=0.0, atol=2e-6)
 
 
