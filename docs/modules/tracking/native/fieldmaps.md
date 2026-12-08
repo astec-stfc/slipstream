@@ -18,7 +18,9 @@ A map is either a static magnetic field or a standing-wave RF field. For RF, `E 
 - An RF map whose on-axis `B` does not satisfy `curl B = -(omega / c^2) E` within 10 % of the peak is refused: that catches `H` in A/m,
   the other sign convention and a separately normalised `B`.
 - **The field is zero outside the grid**, radially and longitudinally. Make the map cover the beam, or put an aperture inside it.
-- A map that stops where its field has not decayed has a step there.
+- A map that stops where its field has not decayed has a step there. A particle that reaches the step within rounding of a time step can
+  get one step more or less of the field, so in `float32` a few particles can differ visibly from `float64`. A 1D profile that stops at a
+  non-zero value does the same.
 - Static electric maps, travelling-wave grid maps and maps with a non-uniform grid are refused.
 - A map must have a longitudinal field on its axis to scale from (at least 1 % of its largest value), so deflecting-cavity and multipole
   maps are not covered.
