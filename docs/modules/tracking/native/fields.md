@@ -8,7 +8,7 @@ Reads on-axis profiles and expands RF/solenoid fields near the axis. Solenoid ra
 
 ### Limits and conventions
 
-- These are paraxial expansions, not arbitrary off-axis 2D/3D field interpolators.
+- These are paraxial expansions. For 2D and 3D field maps see [fieldmaps](fieldmaps.md).
 - ASTRA field profile tables are normalized z/value arrays; field amplitude must be supplied with the appropriate units.
 - Keep the RF electric/magnetic phase sign convention consistent.
 

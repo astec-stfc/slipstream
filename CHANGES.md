@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `Injector` tracks 2D `(r, z)` and 3D `(x, y, z)` HDF5 field maps, static magnetic or standing-wave RF, as the `file` of a `Cavity` or `Solenoid` (#39, #108).
 - Fix `linac_twiss_table`: it ignored `tilt` and all multipole terms, so a vertical bend dispersed in `x` and an order-1 `MULT` was a drift; an element that couples `x` and `y` now raises (#102). The ring table has the same omission, still open (#104).
 - Fix the elegant import of `RFDF` and `RFTM110`: `PHASE` was 90 degrees out (elegant's `PHASE=0` is the crest, native `phase_rad=0` the zero crossing); rerun imported deflecting-cavity studies, and drop any manual 90 degree correction (#103).
 - Fix `parse_laura_lattice`: cavity wakes were applied once per structure instead of per cell (61 to 90 times too weak on CLARA), a deflecting cavity became an accelerating cavity (a powered one is now refused), and bend gradient, roll and fringe gap and quad roll were dropped; rerun LAURA-imported studies that use any of these. A wake switched off in LAURA is no longer applied. `Injector.from_laura` refuses a powered deflecting cavity too. Fix a `KeyError` in the LAURA importers for sections such as CLARA `S07` (#100, #101).

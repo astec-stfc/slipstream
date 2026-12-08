@@ -11,6 +11,8 @@ Optional local binary Coulomb collisions are configured by
 for the model, physical cutoffs, float64 requirement and validation limits.
 IBS defaults off and is explicitly unsupported in `track_differentiable`.
 
+A cavity or solenoid `file` may be a 2D `(r, z)` or 3D `(x, y, z)` HDF5 field map; see [fieldmaps](fieldmaps.md).
+
 Localized longitudinal wake kicks (ASTRA `&WAKE`, monopole tables) are configured by `Injector.wakes`, read by `from_astra`; see [injector wake](injector_wake.md). They are unsupported in `track_differentiable`.
 
 ### Limits and conventions

@@ -68,6 +68,7 @@ API stubs describe definitions; runnable task examples are in the [main guides](
 - [double_single](tracking/native/double_single.md): Represents selected frozen-energy ring coordinates as float32 high/low pairs for increased precision.
 - [elements](tracking/native/elements.md): Integrates canonical (x,px,y,py,tau,delta) transport using symplectic splitting, sector-bend drifts, normal/skew multipole and corrector/edge kicks, and RF cavities with supported focusing and optional structure wakes.
 - [errors](tracking/native/errors.md): Samples one static error per matched element instance.
+- [fieldmaps](tracking/native/fieldmaps.md): Interpolates 2D axisymmetric and 3D Cartesian static magnetic and standing-wave RF field maps for the injector.
 - [fields](tracking/native/fields.md): Reads on-axis profiles and expands RF/solenoid fields near the axis.
 - [generator](tracking/native/generator.md): Samples ASTRA-style initial beams with configurable distributions, correlations, offsets, species and emission times.
 - [gun](tracking/native/gun.md): Uses the relativistic Boris pusher in Cartesian `(x,y,z,ux,uy,uz)`, with proper velocity `u=p/m=gamma*v` in m/s.
