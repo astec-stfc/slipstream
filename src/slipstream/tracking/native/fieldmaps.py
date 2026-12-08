@@ -14,6 +14,7 @@ from .fields import OnAxisFieldMap, _default_device_dtype, _scale_to_peak
 from .magnets import to_lab3, to_local3
 
 AMPERE_TOL = 0.1  # largest on-axis mismatch of an RF map's B against its E, as a fraction of the peak
+AXIS_FLOOR = 1e-2  # smallest on-axis longitudinal peak, as a fraction of the map's largest value, to scale from
 
 
 def _grid(coords: dict, fields: dict) -> tuple[list, dict]:
@@ -24,6 +25,8 @@ def _grid(coords: dict, fields: dict) -> tuple[list, dict]:
         steps = np.diff(nodes)
         if len(nodes) < 3 or not np.allclose(steps, steps.mean(), rtol=1e-3, atol=0.0):
             raise ValueError(f"field map: {name} must be a uniform grid of at least three nodes")
+        if name != "z":
+            nodes[np.abs(nodes) < 1e-4 * steps.mean()] = 0.0  # the axis node, stored in float32 say
         axes.append(nodes)
         index.append(inverse.ravel())
     shape = tuple(len(a) for a in axes)
@@ -45,7 +48,7 @@ class GridFieldMap:
     """Common part of :class:`FieldMap2D` and :class:`FieldMap3D`. A map with ``frequency_hz`` is a standing-wave RF
     field, ``E cos(omega t + phase)`` and ``B sin(omega t + phase)``; without one it is a static magnetic field."""
 
-    def _setup(self, axes, columns, z_nodes, on_axis_ez, on_axis_bz, e_max_V_per_m, b_max_T, frequency_hz,
+    def _setup(self, axes, columns, fields, z_nodes, on_axis_ez, on_axis_bz, e_max_V_per_m, b_max_T, frequency_hz,
                phase_rad, z_offset, device, dtype):
         device, dtype = _default_device_dtype(device, dtype)
         self.omega = 2.0 * math.pi * frequency_hz
@@ -54,7 +57,8 @@ class GridFieldMap:
         peak, reference = (e_max_V_per_m, on_axis_ez) if frequency_hz else (b_max_T, on_axis_bz)
         if peak is None:
             raise ValueError("field map: an RF map needs e_max_V_per_m and a static magnetic map needs b_max_T")
-        if not np.abs(reference).max() > 0.0:
+        largest = max(np.abs(v).max() for k, v in fields.items() if k[0] == ("E" if frequency_hz else "B"))
+        if not np.abs(reference).max() > AXIS_FLOOR * largest:  # noise there would be scaled up to the amplitude
             raise ValueError("field map: no longitudinal field on the axis to scale the amplitude from")
         self.map = OnAxisFieldMap(z_nodes, reference, n_samples=len(z_nodes), device=device, dtype=dtype)
         self.scale = _scale_to_peak(self.map.f, peak)
@@ -119,7 +123,7 @@ class FieldMap2D(GridFieldMap):
             return g
 
         columns = [over_r("Er"), f["Ez"], over_r("Br"), over_r("Bphi"), f["Bz"]]
-        self._setup((z_nodes, r_nodes), columns, z_nodes, f["Ez"][:, 0], f["Bz"][:, 0], e_max_V_per_m, b_max_T,
+        self._setup((z_nodes, r_nodes), columns, f, z_nodes, f["Ez"][:, 0], f["Bz"][:, 0], e_max_V_per_m, b_max_T,
                     frequency_hz, phase_rad, z_offset, device, dtype)
         if frequency_hz:
             self._check_ampere(2.0 * columns[3][:, 0], f["Ez"][:, 0])
@@ -139,7 +143,7 @@ class FieldMap3D(GridFieldMap):
         i, j = (int(np.argmin(np.abs(a))) for a in (x_nodes, y_nodes))
         if x_nodes[i] != 0.0 or y_nodes[j] != 0.0 or not (0 < i < len(x_nodes) - 1 and 0 < j < len(y_nodes) - 1):
             raise ValueError("field map: x = 0 and y = 0 must be interior grid nodes")
-        self._setup((x_nodes, y_nodes, z_nodes), [f[k] for k in names], z_nodes, f["Ez"][i, j], f["Bz"][i, j],
+        self._setup((x_nodes, y_nodes, z_nodes), [f[k] for k in names], f, z_nodes, f["Ez"][i, j], f["Bz"][i, j],
                     e_max_V_per_m, b_max_T, frequency_hz, phase_rad, z_offset, device, dtype)
         if frequency_hz:
             curl = ((f["By"][i + 1, j] - f["By"][i - 1, j]) / (x_nodes[i + 1] - x_nodes[i - 1])
@@ -210,5 +214,8 @@ def field_map_from_hdf5(path: str | Path, *, e_max_V_per_m=None, b_max_T=None, f
     missing = [name for name in coords + components if name not in data]
     if missing:
         raise ValueError(f"{path}: {kind} map lacks the datasets {missing}")
+    # any other non-zero field in the file goes to the class too, which tracks or refuses it (a 2D map's Ex is |E|)
+    known = ("Er", "Ez", "Br", "Bphi", "Bz") if kind[0] == "2" else ("Ex", "Ey", "Ez", "Bx", "By", "Bz")
+    components = [name for name in known if name in components or (name in data and np.any(data[name]))]
     return cls(*(data[c] for c in coords), **{c: data[c] for c in components},
                e_max_V_per_m=e_max_V_per_m, b_max_T=b_max_T, frequency_hz=frequency_hz if rf else 0.0, **kwargs)

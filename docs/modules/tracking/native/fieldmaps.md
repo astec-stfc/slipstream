@@ -20,7 +20,8 @@ A map is either a static magnetic field or a standing-wave RF field. For RF, `E 
 - **The field is zero outside the grid**, radially and longitudinally. Make the map cover the beam, or put an aperture inside it.
 - A map that stops where its field has not decayed has a step there.
 - Static electric maps, travelling-wave grid maps and maps with a non-uniform grid are refused.
-- A map must have a longitudinal field on its axis to scale from, so deflecting-cavity and multipole maps are not covered.
+- A map must have a longitudinal field on its axis to scale from (at least 1 % of its largest value), so deflecting-cavity and multipole
+  maps are not covered.
 - A 2D map starts at `r = 0`. A 3D map has grid nodes on the line `x = y = 0`, away from the edge of the grid.
 - Solenoid maps take the `Solenoid` offsets and rotations. Cavity maps cannot be placed.
 - The canonical emittances (`emit_can_*`) use the paraxial potential from the map's on-axis `Bz`, as for 1D solenoids.
@@ -29,7 +30,7 @@ A map is either a static magnetic field or a standing-wave RF field. For RF, `E 
 
 ## Usage
 
-Name an HDF5 file as the `file` of a `Cavity` or `Solenoid`. It has a `type` attribute and one flat dataset per coordinate and component,
+Name an HDF5 file (`.hdf5` or `.h5`) as the `file` of a `Cavity` or `Solenoid`. It has a `type` attribute and one flat dataset per coordinate and component,
 one value per grid point, in any order. This is the LAURA layout, read here without LAURA installed.
 
 | `type` | Datasets |

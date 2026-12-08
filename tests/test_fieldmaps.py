@@ -1,5 +1,6 @@
 """2D and 3D field maps against exact solutions: a current loop (elliptic integrals), a TM010 pillbox, and linear fields."""
 import math
+import shutil
 
 import h5py
 import numpy as np
@@ -232,6 +233,33 @@ def test_bad_maps_are_refused(tmp_path):
         field_map_from_hdf5(path, e_max_V_per_m=1.0)
 
 
+def test_a_map_with_only_noise_on_the_axis_is_not_scaled_up():
+    x, y, z = (a.ravel() for a in np.meshgrid(*(np.linspace(-0.01, 0.01, 5),) * 2, np.linspace(0, 0.1, 5), indexing="ij"))
+    with pytest.raises(ValueError, match="on the axis"):  # a quadrupole with 1e-9 T of solver noise in Bz
+        FieldMap3D(x, y, z, Bx=0.5 * y, By=0.5 * x, Bz=np.full(x.size, 1e-9), b_max_T=0.2, device="cpu")
+
+
+def test_float32_coordinates_still_have_an_axis():
+    axis = np.linspace(-0.016, 0.016, 33, dtype=np.float32)
+    axis[16] = 2e-9  # what start + i * step can leave at the centre in float32
+    x, y, z = (a.ravel() for a in np.meshgrid(axis, axis, np.linspace(0, 0.1, 5), indexing="ij"))
+    FieldMap3D(x, y, z, Bz=np.ones(x.size), b_max_T=0.2, device="cpu")
+
+
+def test_every_field_in_a_file_is_tracked_or_refused(tmp_path):
+    data = pillbox_points()
+    data["Bz"] = np.full(data["r"].size, 0.01)
+    path = write_map(tmp_path / "extra.hdf5", "2DElectroDynamic", data, cavity_type="StandingWave")
+    m = field_map_from_hdf5(path, e_max_V_per_m=PILL_E0, frequency_hz=PILL_OMEGA / (2 * math.pi), device="cpu")
+    zero = torch.zeros(1, dtype=torch.float64)
+    quarter = 0.5 * math.pi / PILL_OMEGA
+    assert float(m(zero, zero, zero + 0.02, quarter)[5]) == pytest.approx(0.01)
+    data = loop_points() | {"Ez": np.ones(loop_points()["r"].size)}
+    path = write_map(tmp_path / "static_with_e.hdf5", "2DMagnetoStatic", data)
+    with pytest.raises(NotImplementedError, match="static"):
+        field_map_from_hdf5(path, b_max_T=0.1, device="cpu")
+
+
 def _one_d_solenoid(tmp_path):
     z = np.arange(-0.2, 0.2 + 5e-4, 1e-3)
     np.savetxt(tmp_path / "axis.dat", np.column_stack([z, loop_field(0.0, z)[1]]))
@@ -291,6 +319,8 @@ def test_cavity_map_autophases_like_its_on_axis_profile(tmp_path):
         return m.cavities[0].crest_deg, gains[0]
 
     assert crest(path) == pytest.approx(crest("axis.dat"), rel=1e-6)
+    shutil.copy(path, tmp_path / "TWS_pill.h5")  # neither the name nor the .h5 suffix changes what the file is
+    assert crest("TWS_pill.h5") == pytest.approx(crest(path), rel=1e-12)
 
 
 @pytest.mark.parametrize("knob, step", [("solenoids[0].b_max_T", 1e-5), ("cavities[0].phase_deg", 1e-3),

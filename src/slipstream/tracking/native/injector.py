@@ -457,7 +457,7 @@ class Injector:
 
     def _cavity_field(self, c: Cavity, phase_rad=0.0, device="cpu", dtype=torch.float64):
         path = self.resolve(c.file)
-        if str(path).lower().endswith(".hdf5"):
+        if str(path).lower().endswith((".hdf5", ".h5")):
             # Injector.from_laura's own field maps (LAURA's HDF5 format, not ASTRA text); lazily
             # imported since 'laura' is laura_fields' own optional dependency, not injector.py's.
             from .laura_fields import field_from_laura_hdf5
@@ -473,7 +473,7 @@ class Injector:
 
     def _solenoid_field(self, s: Solenoid, device="cpu", dtype=torch.float64):
         path = self.resolve(s.file)
-        if str(path).lower().endswith(".hdf5"):
+        if str(path).lower().endswith((".hdf5", ".h5")):
             from .laura_fields import field_from_laura_hdf5
             return field_from_laura_hdf5(path, b_max_T=s.b_max_T, z_offset=s.z_m, device=device, dtype=dtype)
         return SolenoidField.from_astra_file(path, b_max_T=s.b_max_T, z_offset=s.z_m, device=device, dtype=dtype)
@@ -575,8 +575,7 @@ class Injector:
             c = self.cavities[i]
             f = self._cavity_field(c)
             t_start = time.time()
-            z_in = c.z_m + (0.0 if c.is_traveling_wave else f.map.z0)
-            z_out = c.z_m + (f.length if c.is_traveling_wave else f.map.z0 + f.map.dz * (f.map.n - 1))
+            z_in, z_out = _field_span(f)  # by the field's own type, not the file name
 
             def energies(deg):
                 f.phase_rad = torch.deg2rad(deg)
