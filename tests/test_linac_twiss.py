@@ -80,6 +80,7 @@ def test_vertical_bend_disperses_in_y_and_is_a_drift_in_x():
     ElementSpec("Q", "quad", 0.3, k1=-2.0, tilt=math.pi / 2),
     ElementSpec("Q", "quad", 0.3, k1=-2.0, tilt=1.5708),  # a right angle as lattice files write it
     ElementSpec("M", "multipole", 0.3, multipoles=((1, 2.0),)),
+    ElementSpec("M", "multipole", 0.3, multipoles=[[1, 2.0]]),  # lists, as a hand-built spec may give them
 ])
 def test_rolled_and_multipole_quadrupoles_focus_x(spec):
     k, length = 2.0, 0.3
@@ -89,6 +90,15 @@ def test_rolled_and_multipole_quadrupoles_focus_x(spec):
     table = line_table([spec])
     assert table.beta_x_m[1] == pytest.approx(propagate(focusing, BETA0, ALPHA0)[0], rel=1e-5)
     assert table.beta_y_m[1] == pytest.approx(propagate(defocusing, BETA0, ALPHA0)[0], rel=1e-5)
+
+
+@pytest.mark.parametrize("tilt", [1.5708, 3.1416])
+def test_a_strong_quadrupole_takes_a_rounded_right_angle_as_exact(tilt):
+    spec = ElementSpec("Q", "quad", 0.5, k1=8.0, tilt=tilt)
+    exact = ElementSpec("Q", "quad", 0.5, k1=8.0 if tilt > 3 else -8.0)
+    got, expected = line_table([spec]), line_table([exact])
+    assert got.beta_x_m[1] == pytest.approx(expected.beta_x_m[1], rel=1e-9)
+    assert got.beta_y_m[1] == pytest.approx(expected.beta_y_m[1], rel=1e-9)
 
 
 def test_thin_multipole_quadrupole_is_a_thin_lens():

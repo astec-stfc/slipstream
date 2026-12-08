@@ -109,7 +109,8 @@ def linac_twiss_table(
 ) -> LinacTwissTable:
     """Linear Twiss and dispersion along ``specs``, uncoupled; see the module documentation for the elements and terms included.
 
-    Raises ``NotImplementedError`` for an element that couples ``x`` and ``y`` (a roll other than a multiple of 90 degrees, or a skew term)."""
+    Raises ``NotImplementedError`` for an element that couples ``x`` and ``y`` (a roll other than a multiple of 90 degrees, or a skew
+    term)."""
     n = len(specs)
     s_m = np.zeros(n + 1)
     element_name = ["_INJECTION_"] + [s.name for s in specs]
@@ -149,15 +150,19 @@ def linac_twiss_table(
             p_ratio = (torch.sqrt(e_t**2 - mc2_t**2) / torch.sqrt(e_before**2 - mc2_t**2)).item()
         else:
             nk = n_kicks_bend if spec.angle != 0.0 else n_kicks
+            # a right angle as lattice files write it (1.5708) is exact: the roll left over would count as coupling
+            quarter = round(spec.tilt / (math.pi / 2)) * (math.pi / 2)
+            tilt = quarter if abs(spec.tilt - quarter) < 1e-5 else spec.tilt
+            terms = [tuple(map(tuple, t)) for t in (spec.multipoles, spec.skew_multipoles, spec.integrated_multipoles)]
             R = _element_R(
                 spec.length, spec.angle, spec.k1, spec.k2, spec.e1, spec.e2,
                 e_t.item(), mc2_eV, nk, integration_order,
                 spec.hgap, spec.fint, spec.edge_order, spec.edge1_effects, spec.edge2_effects,
-                spec.tilt, spec.k3, spec.multipoles, spec.skew_multipoles, spec.integrated_multipoles,
+                tilt, spec.k3, *terms,
             )
-        # Neglected coupling enters beta and dispersion at second order; the limit still passes a roll written as 1.5708.
-        if max(R[0:2, 2:4].abs().max(), R[2:4, 0:2].abs().max()) > 1e-5:
-            raise NotImplementedError(f"{spec.name}: couples x and y (tilt or skew term), which the uncoupled Twiss table cannot represent")
+        if max(R[0:2, 2:4].abs().max(), R[2:4, 0:2].abs().max()) > 1e-9:
+            raise NotImplementedError(
+                f"{spec.name}: couples x and y (tilt or skew term), which the uncoupled Twiss table cannot represent")
         bx, ax = _propagate_plane(bx, ax, R[0:2, 0:2])
         by, ay = _propagate_plane(by, ay, R[2:4, 2:4])
         # delta is relative to the local reference momentum, which an RF section raises by ``p_ratio``
