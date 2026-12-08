@@ -285,8 +285,9 @@ def parse_elegant_lattice(
             )
         elif etype in _TDC_TYPES:
             # PHASE is degrees; TILT rotates the deflection plane (0 = x, pi/2 = y). The cavity is applied as a thin kick at its centre.
+            # elegant's kick goes as cos(PHASE + omega dt), the native one as sin(phase_rad + omega dt): hence the 90 degrees.
             elements[name] = ElementSpec(
-                name, "tdc", length, voltage_V=_float(params, "VOLTAGE"), phase_rad=_float(params, "PHASE") * math.pi / 180.0,
+                name, "tdc", length, voltage_V=_float(params, "VOLTAGE"), phase_rad=math.radians(_float(params, "PHASE") + 90.0),
                 frequency_Hz=_float(params, "FREQUENCY"), tilt=_float(params, "TILT"),
             )
         elif etype in _HKICK_TYPES:

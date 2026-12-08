@@ -83,8 +83,10 @@ but `TRCOUNT`). `LinacTracker(always_change_p0=True)` then matches the reference
 element, as elegant does after the dropped one. Ring trackers and hand-built specs ignore it unless set.
 
 `kind="tdc"` (elegant's `RFDF` and `RFTM110`): a thin transverse deflecting cavity (see `elements._tdc_kick`) with `VOLTAGE`, `FREQUENCY`,
-`PHASE` (degrees) and `TILT` (the deflection plane: 0 is `x`, pi/2 is `y`); other attributes are reported as ignored. Elegant's own sign and phase
-conventions for these two types were not checked against elegant output.
+`PHASE` (degrees) and `TILT` (the deflection plane: 0 is `x`, pi/2 is `y`); other attributes are reported as ignored. Elegant's kick is
+`V / (p0 c) * cos(PHASE + omega * dt)` and the native one `sin(phase_rad + omega * dt)`, so the importer stores `phase_rad = radians(PHASE + 90)`;
+pass the same offset when setting `phase_rad` from an elegant value through `with_settings`. The signs of the kick and of the energy change were
+checked against elegant 2026.3.0. Elegant adds the kick at fixed `pz`, so its `delta` exceeds the native one by about `xp^2 / 2`.
 
 `voltage_V`/`phase_rad`/`frequency_Hz`/`change_p0` (`kind="rf"`
 only, elegant's `RFCA`): real per-cavity RF parameters, read only by

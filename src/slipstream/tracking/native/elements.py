@@ -532,8 +532,8 @@ def _tdc_kick(
 
     With ``a = V / (p0 c)`` and ``arg = phase_rad + omega_rf * tau / c`` the kick is ``dp = a * sin(arg)`` along the deflection direction
     ``(cos(tilt), sin(tilt))`` and, by the Panofsky-Wenzel theorem, ``d(delta) = -a * (omega_rf / (beta0 * c)) * q * cos(arg)`` with ``q`` the
-    offset along that direction. Together they are symplectic for ``dx^dpx + dy^dpy - beta0 dtau^ddelta`` (the time and energy pair). Phase 0
-    is the zero crossing, as in elegant's ``RFDF``. No transverse focusing, no second-order terms, no wake and no reference-energy change."""
+    offset along that direction. Together they are symplectic for ``dx^dpx + dy^dpy - beta0 dtau^ddelta`` (the time and energy pair). ``phase_rad = 0``
+    is the zero crossing; elegant's ``RFDF`` ``PHASE = 0`` is the crest (``phase_rad = pi/2``). No transverse focusing, no second-order terms, no wake and no reference-energy change."""
     gamma0 = energy_eV / mc2_eV
     P0 = (gamma0 * gamma0 - 1.0) ** 0.5
     beta0 = P0 / gamma0
