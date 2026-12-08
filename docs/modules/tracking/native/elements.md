@@ -308,7 +308,7 @@ With `a = V / (p0 c)` and `arg = phase_rad + omega_rf * tau / c`, the particle r
 `(cos(tilt), sin(tilt))` (`tilt = 0` is `x`, `pi/2` is `y`) and, from the Panofsky-Wenzel theorem, `d(delta) = -a * omega_rf / (beta0 * c) * q * cos(arg)`
 with `q` the offset along that direction (a late particle is kicked towards `+q`; one at positive `q` loses energy where the kick is rising).
 The pair is symplectic for `dx^dpx + dy^dpy - beta0 dtau^ddelta`, the time and energy form; the tests check this and that the opposite sign of the
-energy term is not. Phase zero is the zero crossing of the deflection. Not modelled: transverse focusing and second-order terms of the mode,
+energy term is not. `phase_rad = 0` is the zero crossing of the deflection; elegant's `PHASE = 0` is the crest, `phase_rad = pi/2`. Not modelled: transverse focusing and second-order terms of the mode,
 the finite length of the kick, wakes and any change of the reference energy. `RingMap` applies the cavity in the torch maps only: the Warp ring
 kernel does not pack it (the torch map runs) and double-single refuses a cavity with a nonzero voltage.
 

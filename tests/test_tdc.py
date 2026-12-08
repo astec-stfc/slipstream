@@ -131,9 +131,38 @@ def test_elegant_rftm110_and_rfdf_import(tmp_path):
     specs = parse_elegant_lattice(lte, "LN", audit=audit)
     td, _, td2 = specs
     assert td.kind == "tdc" and td.voltage_V == 2e6 and td.frequency_Hz == 2.9985e9 and td.tilt == pytest.approx(math.pi / 2)
-    assert td.phase_rad == pytest.approx(math.radians(30.0)) and td.length == 0.0
+    assert td.phase_rad == pytest.approx(math.radians(120.0)) and td.length == 0.0
     assert td2.kind == "tdc" and td2.length == 0.4 and td2.tilt == 0.0
     assert audit == []
+
+
+# elegant 2026.3.0, one zero-length RFDF with VOLTAGE=1e6, FREQUENCY=2998.5e6, PHASE=30 at pc = 100 MeV:
+# (x [m], arrival after the bunch mean [s], xp, delta). Live RFTM110 runs of the same particles differ from these
+# by at most 0.2 % in xp and 3e-7 in delta.
+ELEGANT_RFDF = [
+    (0.0, 0.0, 8.66025210e-03, 3.74992801e-05),
+    (0.0, 20e-12, 6.21295353e-03, 1.93002095e-05),
+    (0.0, -20e-12, 9.89244558e-03, 4.89290427e-05),
+    (1e-3, 0.0, 8.65753173e-03, 3.51706996e-04),
+    (1e-3, 20e-12, 6.20989559e-03, 5.11720646e-04),
+]
+
+
+@pytest.mark.parametrize("kind", ["RFDF", "RFTM110"])
+def test_imported_phase_and_signs_match_elegant(tmp_path, kind):
+    lte = tmp_path / "tdc.lte"
+    lte.write_text(f"TD: {kind}, VOLTAGE=1e6, FREQUENCY=2998.5e6, PHASE=30\nLN: LINE=(TD)\n")
+    pc = 100e6
+    specs = parse_elegant_lattice(lte, "LN")
+    tracker = LinacTracker(specs, math.hypot(pc, MC2), device="cpu", dtype=F64, compile=False, always_change_p0=False)
+    x, dt, xp, delta = (torch.tensor(column, dtype=F64) for column in zip(*ELEGANT_RFDF))
+    state = torch.zeros(len(x), 6, dtype=F64)
+    state[:, 0], state[:, 4] = x, C_LIGHT * dt
+    out, _ = tracker.track(state)
+    slope = out[:, 1] / torch.sqrt((1.0 + out[:, 5]) ** 2 - out[:, 1] ** 2)
+    assert torch.allclose(slope, xp, rtol=3e-3, atol=0.0)  # the crest-referred phase and the sign against arrival time
+    # elegant adds the kick at fixed pz, so its momentum gains xp^2 / 2; the rest is the Panofsky-Wenzel term
+    assert torch.allclose(out[:, 5], delta - xp**2 / 2, rtol=0.0, atol=2e-6)
 
 
 def test_tdc_voltage_is_a_scannable_variable_of_a_streak_image():
