@@ -15,6 +15,8 @@ use case.
 - [x] A displaced bend left at the wrong position and time of flight (#84, #85)
 - [x] The lumped ring RF kick followed a fiducial or RF error with its loss baseline (#86, #87)
 - [x] LAURA import under-applied cavity wakes, accelerated in deflecting cavities and dropped magnet fields (#100)
+- [x] The linac Twiss table ignored element tilt and multipole terms (#102)
+- [ ] The ring Twiss table ignores element tilt and multipole terms (#104)
 - [x] Elegant `RFDF`/`RFTM110` import was 90 degrees out of phase (#103)
 
 ## Validation of existing physics

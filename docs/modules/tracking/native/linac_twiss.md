@@ -8,6 +8,8 @@ Propagates nonperiodic linear Twiss/dispersion or extracts ensemble statistics f
 
 ### Limits and conventions
 
+- `linac_twiss_table` includes each magnet's `tilt` and its `multipoles`, `skew_multipoles` and `integrated_multipoles` terms, so a vertical bend disperses in `y` and an order-1 `MULT` focuses. It is uncoupled: an element that couples `x` and `y` (a roll other than a multiple of 90 degrees, or a skew quadrupole term) raises `NotImplementedError`. A roll within `1e-5` rad of a multiple of 90 degrees, such as `1.5708`, is taken as exact; set small roll errors to zero for a design table, or track particles and use `twiss_from_trajectory`.
+- It is the design-orbit optics: `dx`/`dy` offsets and corrector kicks are not applied, so feed-down from an offset sextupole is absent.
 - RF output canonical-to-slope Jacobians include the changed momentum scale.
 - Twiss parameters are defined against the geometric emittance after each element: `linac_twiss_table` divides beta and alpha by `det R` (`p0 / p1` across an RF section) and rescales dispersion and its slope by `p1 / p0`, so the table agrees row for row with `twiss_from_trajectory`.
 - Do not differentiate ensemble-mean reference recentering in a single-particle optics matrix.
