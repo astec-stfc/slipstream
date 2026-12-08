@@ -65,6 +65,48 @@ def test_sector_bend_makes_the_dispersion_of_a_circular_arc():
     assert table.D_y_m[1] == 0.0
 
 
+def test_vertical_bend_disperses_in_y_and_is_a_drift_in_x():
+    angle, length = 0.1, 1.0
+    rho = length / angle
+    table = line_table([ElementSpec("B", "bend", length, angle=angle, tilt=math.pi / 2)])
+    assert table.D_y_m[1] == pytest.approx(rho * (1 - math.cos(angle)), rel=1e-8) and table.Dp_y[1] == pytest.approx(math.sin(angle), rel=1e-8)
+    assert table.D_x_m[1] == pytest.approx(0.0, abs=1e-12)
+    arc = [[math.cos(angle), rho * math.sin(angle)], [-math.sin(angle) / rho, math.cos(angle)]]
+    assert table.beta_y_m[1] == pytest.approx(propagate(arc, BETA0, ALPHA0)[0], rel=1e-8)
+    assert table.beta_x_m[1] == pytest.approx(propagate([[1, length], [0, 1]], BETA0, ALPHA0)[0], rel=1e-8)
+
+
+@pytest.mark.parametrize("spec", [
+    ElementSpec("Q", "quad", 0.3, k1=-2.0, tilt=math.pi / 2),
+    ElementSpec("Q", "quad", 0.3, k1=-2.0, tilt=1.5708),  # a right angle as lattice files write it
+    ElementSpec("M", "multipole", 0.3, multipoles=((1, 2.0),)),
+])
+def test_rolled_and_multipole_quadrupoles_focus_x(spec):
+    k, length = 2.0, 0.3
+    phi = math.sqrt(k) * length
+    focusing = [[math.cos(phi), math.sin(phi) / math.sqrt(k)], [-math.sqrt(k) * math.sin(phi), math.cos(phi)]]
+    defocusing = [[math.cosh(phi), math.sinh(phi) / math.sqrt(k)], [math.sqrt(k) * math.sinh(phi), math.cosh(phi)]]
+    table = line_table([spec])
+    assert table.beta_x_m[1] == pytest.approx(propagate(focusing, BETA0, ALPHA0)[0], rel=1e-5)
+    assert table.beta_y_m[1] == pytest.approx(propagate(defocusing, BETA0, ALPHA0)[0], rel=1e-5)
+
+
+def test_thin_multipole_quadrupole_is_a_thin_lens():
+    table = line_table([ElementSpec("T", "multipole", 0.0, integrated_multipoles=((1, 0.5),))])
+    assert (table.beta_x_m[1], table.alpha_x[1]) == pytest.approx(propagate([[1, 0], [-0.5, 1]], BETA0, ALPHA0), rel=1e-12)
+    assert (table.beta_y_m[1], table.alpha_y[1]) == pytest.approx(propagate([[1, 0], [0.5, 1]], BETA0, ALPHA0), rel=1e-12)
+
+
+@pytest.mark.parametrize("spec", [
+    ElementSpec("Q", "quad", 0.3, k1=2.0, tilt=math.pi / 4),
+    ElementSpec("B", "bend", 1.0, angle=0.1, tilt=0.3),
+    ElementSpec("S", "multipole", 0.3, skew_multipoles=((1, 2.0),)),
+])
+def test_coupling_elements_are_refused(spec):
+    with pytest.raises(NotImplementedError, match=f"{spec.name}: couples x and y"):
+        line_table([spec])
+
+
 def test_a_matched_fodo_cell_repeats_its_twiss_parameters_and_energy_is_unchanged():
     k, lq, ld = 1.2, 0.2, 1.8
     cell = [ElementSpec("QF", "quad", lq, k1=k), ElementSpec("D1", "drift", ld),
@@ -118,6 +160,8 @@ def test_ensemble_statistics_recover_the_injected_twiss_and_dispersion():
     ("rf then drift", [ElementSpec("D", "drift", 0.5),
                        ElementSpec("RF", "rf", 1.0, voltage_V=2e7, phase_rad=math.pi / 2, frequency_Hz=RF_FREQUENCY_HZ, n_kicks=16),
                        ElementSpec("D2", "drift", 2.0)]),
+    ("rolled and vertical", [ElementSpec("Q", "quad", 0.2, k1=-1.5, tilt=math.pi / 2), ElementSpec("D", "drift", 0.5),
+                             ElementSpec("B", "bend", 0.5, angle=0.2, tilt=math.pi / 2), ElementSpec("D2", "drift", 1.0)]),
 ])
 def test_linear_twiss_table_agrees_row_for_row_with_the_tracked_ensemble(name, specs):
     table = line_table(specs, Dx0=0.3, Dpx0=0.05)
@@ -131,6 +175,7 @@ def test_linear_twiss_table_agrees_row_for_row_with_the_tracked_ensemble(name, s
     np.testing.assert_allclose(tracked.D_x_m, table.D_x_m, rtol=2e-3)
     np.testing.assert_allclose(tracked.Dp_x, table.Dp_x, rtol=2e-3, atol=1e-4)
     np.testing.assert_allclose(tracked.beta_y_m, table.beta_y_m, rtol=2e-3)
+    np.testing.assert_allclose(tracked.D_y_m, table.D_y_m, rtol=2e-3, atol=1e-4)
 
 
 def test_twiss_table_round_trips_through_hdf5(tmp_path):

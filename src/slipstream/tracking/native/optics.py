@@ -18,7 +18,8 @@ def _element_R(
     length: float, angle: float, k1: float, k2: float, e1: float, e2: float,
     energy_eV: float, mc2_eV: float, n_kicks: int, integration_order: int = 4,
     hgap: float = 0.0, fint: float = 0.5, edge_order: int = 1,
-    edge1_effects: int = 1, edge2_effects: int = 1,
+    edge1_effects: int = 1, edge2_effects: int = 1, tilt: float = 0.0, k3: float = 0.0,
+    multipoles: tuple = (), skew_multipoles: tuple = (), integrated_multipoles: tuple = (),
 ) -> torch.Tensor:
     """Compute element R; see the module documentation for details."""
     dtype = torch.float64
@@ -28,7 +29,8 @@ def _element_R(
             state6.unsqueeze(0), length, angle, k1, k2, e1, e2, energy_eV, mc2_eV,
             n_kicks=n_kicks, integration_order=integration_order,
             hgap=hgap, fint=fint, edge_order=edge_order,
-            edge1_effects=edge1_effects, edge2_effects=edge2_effects,
+            edge1_effects=edge1_effects, edge2_effects=edge2_effects, tilt=tilt, k3=k3,
+            multipoles=multipoles, skew_multipoles=skew_multipoles, integrated_multipoles=integrated_multipoles,
         ).squeeze(0)
 
     x0 = torch.zeros(6, dtype=dtype)
