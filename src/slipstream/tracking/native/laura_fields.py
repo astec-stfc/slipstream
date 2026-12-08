@@ -1,13 +1,15 @@
-"""Loads LAURA on-axis field profiles and wake tables into existing native field/wake classes. See
+"""Loads LAURA field files and wake tables into the native field/wake classes. See
 docs/modules/tracking/native/laura_fields.md."""
 from __future__ import annotations
 
 from pathlib import Path
 
+import h5py
 import numpy as np
 
 from ...wakefields.shortrange import ShortRangeWake
 from ...wakefields.transverse import TransverseWake
+from .fieldmaps import GridFieldMap, field_map_from_hdf5
 from .fields import RFCavityField, SolenoidField, TravelingWaveField
 
 try:
@@ -38,9 +40,15 @@ def field_from_laura_hdf5(
     phase_rad: float = 0.0,
     z_offset: float = 0.0,
     **kwargs,
-) -> SolenoidField | RFCavityField | TravelingWaveField:
+) -> SolenoidField | RFCavityField | TravelingWaveField | GridFieldMap:
     """One LAURA HDF5 field-map file -> the matching slipstream field object, dispatched on the file's
     own ``type``/``cavity_type`` attrs (no need to tell this function which kind of element it is)."""
+    with h5py.File(path, "r") as h:
+        kind = h.attrs.get("type")
+    kind = kind.decode() if isinstance(kind, bytes) else kind
+    if str(kind).startswith(("2D", "3D")):  # grid maps are read directly, without 'laura'
+        return field_map_from_hdf5(path, e_max_V_per_m=e_max_V_per_m, b_max_T=b_max_T,
+                                   frequency_hz=frequency_hz or 0.0, phase_rad=phase_rad, z_offset=z_offset, **kwargs)
     if not _HAVE_LAURA:
         raise ImportError(
             "field_from_laura_hdf5 needs the optional 'laura' package installed "
@@ -49,11 +57,7 @@ def field_from_laura_hdf5(
     field_map = FieldMap(filename=str(path))
     field_type = field_map.field_type
     if field_type not in _SUPPORTED_FIELD_TYPES:
-        raise NotImplementedError(
-            f"{path}: field_type={field_type!r} is a 2D/3D off-axis field map -- "
-            "slipstream has no grid-interpolated external-field tracking yet "
-            "(only on-axis profile + paraxial expansion, see fields.py)"
-        )
+        raise NotImplementedError(f"{path}: field_type={field_type!r} is not a supported field profile")
     z = np.asarray(field_map.z.value, dtype=np.float64)
 
     if field_type == "1DMagnetoStatic":

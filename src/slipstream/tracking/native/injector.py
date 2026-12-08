@@ -29,6 +29,7 @@ from .astra_io import (
     cathode_emission_status, distribution_from_rows, momentum_eV_to_SI, read_astra_namelist,
 )
 from .generator import generate, read_generator_input
+from .fieldmaps import GridFieldMap, grid_field
 from .fields import RFCavityField, SolenoidField, TravelingWaveField, read_astra_field_file
 from .gun import kahan_add, relativistic_space_charge_field
 from .injector_ibs import BinaryCollisionIBS, InjectorIBSSettings
@@ -515,6 +516,10 @@ class Injector:
             zend = z0 + f.map.dz * (f.map.n - 1)
             place = place_as_tensors(
                 placement3(s.x_m, s.y_m, 0.5 * (z0 + zend), s.xrot_rad, s.yrot_rad, force=frame_all), device, dtype)
+            if isinstance(f, GridFieldMap):
+                elements.append(f.element(place))
+                placed_sol.append((place, f.axial_table()))
+                continue
             el = solenoid_element(f.map.f * f.scale, f.map.df * f.scale, f.map.d2f * f.scale,
                                   z0, f.map.dz, f.map.n, zend, place)
             elements.append(el)
@@ -690,6 +695,8 @@ class Injector:
         if bent:  # every solenoid/quadrupole is in `magnets` (framed); _fused_step's own tables stay empty
             sol_fields = []
         sw, tw, sol = _field_tables(cav_fields, sol_fields)
+        maps, map_sol = _map_elements((*cav_fields, *sol_fields), device, dtype)
+        magnets, placed_sol = magnets + maps, placed_sol + map_sol
         # RF phases as 0-d tensors: a Python float is a compile-time constant, so every new phase of a scan would
         # recompile the step (~10 s each, then torch._dynamo's recompile limit drops it to eager).
         sw, tw = (tuple((*e[:-1], torch.as_tensor(e[-1], dtype=torch.float64, device=device)) for e in tab)
@@ -1108,6 +1115,8 @@ class Injector:
         if bent:
             sol_fields = []
         sw, tw, sol = _field_tables(cav_fields, sol_fields)
+        maps, map_sol = _map_elements((*cav_fields, *sol_fields), device, dtype)
+        magnets, placed_sol = magnets + maps, placed_sol + map_sol
         quad = _quad_tables([
             dataclasses.replace(qd, grad_T_per_m=params.get(f"quadrupoles[{i}].grad_T_per_m", qd.grad_T_per_m))
             for i, qd in enumerate(self.quadrupoles)
@@ -1585,6 +1594,8 @@ def _field_tables(cav_fields, sol_fields):
     ``z0``/``zend`` already in lab coordinates. Built once per run."""
     sw, tw = [], []
     for f in cav_fields:
+        if isinstance(f, GridFieldMap):
+            continue  # see _map_elements
         if isinstance(f, TravelingWaveField):
             tw.append((f.map.f * f.scale, f.map.df * f.scale, f.map_imag.f * f.scale, f.map_imag.df * f.scale,
                        f.map.z0, f.map.dz, f.map.n, f.z_offset, f.z1, f.period, float(f.n_tiles - 1),
@@ -1594,10 +1605,21 @@ def _field_tables(cav_fields, sol_fields):
             sw.append((f.map.f * f.scale, f.map.df * f.scale, z0, f.map.dz, f.map.n, zend, f.omega, f.phase_rad))
     sol = []
     for f in sol_fields:
+        if isinstance(f, GridFieldMap):
+            continue
         z0 = f.map.z0 + f.z_offset
         sol.append((f.map.f * f.scale, f.map.df * f.scale, f.map.d2f * f.scale,
                     z0, f.map.dz, f.map.n, z0 + f.map.dz * (f.map.n - 1)))
     return tuple(sw), tuple(tw), tuple(sol)
+
+
+def _map_elements(fields, device, dtype) -> tuple[tuple, tuple]:
+    """2D and 3D field maps as element entries, plus the ``placed_sol`` entries (on-axis ``Bz``) the canonical
+    momentum needs for the static ones."""
+    maps = [f for f in fields if isinstance(f, GridFieldMap)]
+    static = [f for f in maps if not f.omega]
+    axis = place_as_tensors(placement3(0.0, 0.0, 0.0, 0.0, 0.0, force=True), device, dtype) if static else None
+    return tuple(f.element() for f in maps), tuple((axis, f.axial_table()) for f in static)
 
 
 def _quad_tables(quads: "list[Quadrupole]") -> tuple:
@@ -1753,6 +1775,16 @@ def _applied_fields(x, y, z, sw, tw, sol, quad, t, c2_inv, magnets=()):
     if magnets:
         m_bx, m_by, m_bz = magnet_fields(x, y, z, magnets)
         Bx, By, Bz = Bx + m_bx, By + m_by, Bz + m_bz
+
+    # 2D and 3D field maps (fieldmaps.py), static or RF.
+    for kind, place, payload in magnets:
+        if kind != "grid":
+            continue
+        omega, phase = payload[-2:]
+        e_factor, b_factor = _rf_cos_sin(omega * t + phase, x.dtype) if omega else (1.0, 1.0)
+        gex, gey, gez, gbx, gby, gbz = grid_field(x, y, z, place, payload, e_factor, b_factor)
+        Ex, Ey, Ez = Ex + gex, Ey + gey, Ez + gez
+        Bx, By, Bz = Bx + gbx, By + gby, Bz + gbz
 
     return Ex, Ey, Ez, Bx, By, Bz
 

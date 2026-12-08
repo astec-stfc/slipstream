@@ -248,6 +248,8 @@ def magnet_fields(x, y, z, elements):
             fx, fy, fz = _hard_quad_field(x, y, z, place, payload)
         elif kind == "corrector":
             fx, fy, fz = _corrector_field(x, z, payload)
+        elif kind == "grid":
+            continue  # a field map has E as well as B: the injector evaluates it (fieldmaps.grid_field)
         else:  # pragma: no cover - programmer error
             raise ValueError(f"unknown magnet kind {kind!r}")
         bx, by, bz = bx + fx, by + fy, bz + fz
