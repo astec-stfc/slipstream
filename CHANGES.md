@@ -10,6 +10,7 @@
 - `parse_laura_lattice` now marks CSR bends from LAURA's `simulation.csr_enable` (on by default), or from `csr_bends=[names]`; runs with `LinacTracker(csr=True)` now include CSR (#39, #101).
 
 - Add `analysis.nonlinear.linear_map`: linearize a turn or a section once and reuse the 6x6 map for small-amplitude work; opt-in, existing results do not change (#46, #96).
+- Fix `linear_optics`, `coupled_optics`, `chromaticity` and `closed_orbit` on a `double_single` ring: `create_graph=True` silently returned results with no gradient in the tensor strengths; it now raises `ValueError`, as `linear_map` does (#97, #112).
 
 ## 1.3.0
 
