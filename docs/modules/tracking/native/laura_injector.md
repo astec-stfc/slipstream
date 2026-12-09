@@ -5,6 +5,7 @@
 ## Physics
 
 Constructs field-map injector elements from chained LAURA sections. Cavities, solenoids, apertures and profile gradients use their physical values.
+A cavity or solenoid whose field file is a 2D or 3D map is tracked with it ([fieldmaps](fieldmaps.md)).
 
 ### Limits and conventions
 

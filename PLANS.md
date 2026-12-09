@@ -46,6 +46,7 @@ use case.
 ## Use and interfaces
 
 - [ ] Lattice import: expressions, repeats and includes, and a MAD-X decision (#32)
+- [x] 2D and 3D field maps in the injector (#39)
 - [ ] LAURA interface follow-ons (#39)
 - [ ] Generic linac matching (#25)
 - [ ] Run provenance and scan-series grouping (#36)

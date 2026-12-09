@@ -224,6 +224,9 @@ trajectory, and accepts `n_particles` for a reweighted sample. Use
 state. `track_differentiable()` exposes the fixed-step autograd path for
 parameter studies.
 
+Cavities and solenoids take an on-axis profile, or a 2D `(r, z)` or 3D `(x, y, z)` HDF5 field map for the field off the axis; see
+[fieldmaps](modules/tracking/native/fieldmaps.md).
+
 ## Photocathode emission
 
 By default the distribution file or `generator.in` fixes the bunch charge. Set

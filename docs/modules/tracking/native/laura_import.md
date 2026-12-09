@@ -21,7 +21,7 @@ bend of the section raises `ValueError`. The drifts after a CSR bend carry its w
 - `linac_twiss_table` is uncoupled: it raises `NotImplementedError` for a magnet rolled by other than a multiple of 90 degrees.
 - Magnet offsets, pitch, yaw and bend roll errors are not imported (a warning names the magnet). The magnet's own roll (`tilt`) is.
 - Bend `synch_rad`/`isr` stay off and the edge model stays `edge1_effects=edge2_effects=1`, whatever LAURA's elegant export writes.
-- 2D and 3D field maps are not supported (`field_from_laura_hdf5` raises `NotImplementedError`).
+- The linac import uses no field maps. 2D and 3D maps are tracked by `Injector` only ([fieldmaps](fieldmaps.md)).
 
 ## Usage
 

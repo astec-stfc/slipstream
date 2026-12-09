@@ -4,12 +4,13 @@
 
 ## Physics
 
-Loads LAURA on-axis field profiles and wake tables into existing native field/wake classes. Unit and t/z handling use LAURA's reader.
+Loads LAURA field files and wake tables into the native field/wake classes. For on-axis profiles and wakes, unit and t/z handling use
+LAURA's reader.
 
 ### Limits and conventions
 
-- Supported fields are 1D on-axis profiles.
-- 2D/3D field maps raise `NotImplementedError`; do not treat them as paraxial 1D data.
+- 1D files are on-axis profiles.
+- 2D and 3D files are grid maps, read without LAURA; their types and conventions are in [fieldmaps](fieldmaps.md).
 
 ## Usage
 
@@ -18,7 +19,7 @@ Call `field_from_laura_hdf5` or `wake_from_laura_hdf5(path, component)` with LAU
 ### API reference
 
 ```python
-def field_from_laura_hdf5(path: str | Path, e_max_V_per_m: float | None=None, b_max_T: float | None=None, frequency_hz: float | None=None, n_cells: int=0, phase_rad: float=0.0, z_offset: float=0.0, **kwargs) -> SolenoidField | RFCavityField | TravelingWaveField: ...
+def field_from_laura_hdf5(path: str | Path, e_max_V_per_m: float | None=None, b_max_T: float | None=None, frequency_hz: float | None=None, n_cells: int=0, phase_rad: float=0.0, z_offset: float=0.0, **kwargs) -> SolenoidField | RFCavityField | TravelingWaveField | GridFieldMap: ...
 def wake_from_laura_hdf5(path: str | Path, component: str) -> ShortRangeWake | TransverseWake: ...
 ```
 
