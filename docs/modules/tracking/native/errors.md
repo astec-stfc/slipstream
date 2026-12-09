@@ -43,7 +43,7 @@ class SampledError:
     ...
 def sample_errors(specs: list[ElementSpec], error_specs: list[ErrorSpec], generator: torch.Generator | None=None) -> list[SampledError]: ...
 def apply_errors(specs: list[ElementSpec], sampled: list[SampledError]) -> list[ElementSpec]: ...
-def resolve_rf_errors(sampled: list[SampledError]) -> dict[str, float]: ...
+def resolve_rf_errors(sampled: list[SampledError], specs: list[ElementSpec] | None=None) -> dict[str, float]: ...
 class FiducialReference:
     ...
     def times_for(self, specs: list[ElementSpec]) -> list[float]: ...
@@ -103,8 +103,8 @@ errors on the same `(element, parameter)` sum. Elements with no
 matching error pass through unchanged (same object, not a copy).
 
 RF errors (`PHASE`/`VOLT`/`FREQ`) **also** resolve here now, onto
-the matching `kind="rf"` element's own `phase_rad`/`voltage_V`/
-`frequency_Hz` field (same summing convention) -- this is what a
+the matching `kind="rf"` or `kind="tdc"` (deflecting cavity) element's own
+`phase_rad`/`voltage_V`/`frequency_Hz` field (same summing convention) -- this is what a
 per-cavity RF error actually needs for ``NativeTracker(rf=
 "per_element")`/`tracking.native.linac.LinacTracker`` (each real
 cavity has its *own* phase/voltage, unlike the once-per-turn lumped
@@ -113,7 +113,7 @@ global-override path -- that path is still what the *lumped* model
 needs (an RF-kind `ElementSpec`'s own fields are never read there,
 folded into a plain drift instead), so both mechanisms run off the
 same `sampled` list and each is read by exactly one tracking mode.
-A RF-parameter error matching a non-`kind="rf"` element (a
+A RF-parameter error matching any other element (a
 misconfigured `ErrorSpec.element_type`, most likely) is silently
 dropped here rather than writing a meaningless field -- the matching
 magnetic/alignment error, if also present on that same element, still
@@ -124,7 +124,10 @@ applies.
 Sums `PHASE`/`VOLT`/`FREQ` `SampledError`s into
 `{"phi_s": rad, "Vrf_V": volts, "omega_rf": rad/s}` -- `FREQ`
 (elegant's own Hz convention) is converted to the angular-frequency
-units `rf_kick`'s own `omega_rf` argument wants. Applied by
+units `rf_kick`'s own `omega_rf` argument wants. With `specs`, a sample on a
+deflecting cavity (`kind="tdc"`) is left out: it acts on that cavity through
+`apply_errors` and does not move the ring cavity (`NativeTracker` passes its
+element list). Without `specs` every sample counts. Applied by
 `NativeTracker` as a **fixed** offset added to whatever `Vrf_V`/
 `phi_s`/`omega_rf` it would otherwise use (nominal, or -- during a
 ramp -- that turn's own ramp-scaled values) for the whole realization,

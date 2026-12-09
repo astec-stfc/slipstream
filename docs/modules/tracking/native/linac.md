@@ -270,7 +270,7 @@ If the first spec has `match_p0_at_entrance` (set by the elegant importer, see [
 
 `errors`/`fiducial` reuse `tracking.native.errors` directly --
 `errors.apply_errors` resolves `PHASE`/`VOLT`/`FREQ` errors
-onto a matching `kind="rf"` element's own field (per-cavity RF
+onto a matching `kind="rf"` or `"tdc"` element's own field (per-cavity RF
 jitter studies), and `fiducialize()` below mirrors
 `NativeTracker.fiducialize()`, generalized to this tracker's own
 `always_change_p0` setting. `fiducial=` (from a different,

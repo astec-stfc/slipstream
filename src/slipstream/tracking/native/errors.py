@@ -13,6 +13,7 @@ from .lattice_import import ElementSpec
 _FIELD_NAMES = {"K1": "k1", "K2": "k2", "ANGLE": "angle", "DX": "dx", "DY": "dy", "TILT": "tilt"}
 _RF_PARAMS = {"PHASE", "VOLT", "FREQ"}
 _RF_FIELD_NAMES = {"PHASE": "phase_rad", "VOLT": "voltage_V", "FREQ": "frequency_Hz"}
+_RF_KINDS = ("rf", "tdc")  # element kinds that carry their own phase, voltage and frequency
 _DISTRIBUTIONS = {"gaussian", "uniform", "plus_or_minus"}
 
 
@@ -104,16 +105,20 @@ def apply_errors(specs: list[ElementSpec], sampled: list[SampledError]) -> list[
             continue
         updates = {
             field: getattr(spec, field) + delta for field, delta in deltas.items()
-            if field not in rf_fields or spec.kind == "rf"
+            if field not in rf_fields or spec.kind in _RF_KINDS
         }
         out.append(replace(spec, **updates) if updates else spec)
     return out
 
 
-def resolve_rf_errors(sampled: list[SampledError]) -> dict[str, float]:
-    """Compute resolve rf errors; see the module documentation for details."""
+def resolve_rf_errors(sampled: list[SampledError], specs: list[ElementSpec] | None = None) -> dict[str, float]:
+    """Compute resolve rf errors; see the module documentation for details. With ``specs``, a sample on a deflecting cavity
+    (``kind == "tdc"``) is left out: it belongs to that cavity, not to the lumped ring RF."""
+    kinds = {(e.name.upper(), e.occurrence): e.kind for e in specs} if specs is not None else {}
     out = {"phi_s": 0.0, "Vrf_V": 0.0, "omega_rf": 0.0}
     for s in sampled:
+        if kinds.get((s.name.upper(), s.occurrence)) == "tdc":
+            continue
         if s.parameter == "PHASE":
             out["phi_s"] += s.delta
         elif s.parameter == "VOLT":

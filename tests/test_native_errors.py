@@ -256,3 +256,46 @@ def test_ring_with_per_element_rf_applies_the_fiducial_to_its_cavities():
     out, _ = NativeTracker(specs, lattice, fiducial=fiducial, **kwargs).track(u, 1)
     gain = 1.0e5 * (math.sin(math.pi / 3) + math.sin(math.pi / 4))
     assert float(out[0, 5]) == pytest.approx(_delta_after(gain), rel=1e-12)
+
+
+# A transverse deflecting cavity has its own phase, voltage and frequency, and an RF error on it must reach it (#107).
+
+def _deflector(phase_rad=0.3):
+    return ElementSpec("TD", "tdc", 0.0, voltage_V=1.0e6, phase_rad=phase_rad, frequency_Hz=FREQ_HZ, occurrence=1)
+
+
+def test_apply_errors_reaches_a_deflecting_cavity():
+    out = apply_errors([_deflector()], [SampledError("TD", 1, "PHASE", 0.01), SampledError("TD", 1, "VOLT", 2.0e3),
+                                         SampledError("TD", 1, "FREQ", 1.0e4)])[0]
+    assert out.phase_rad == pytest.approx(0.31) and out.voltage_V == pytest.approx(1.002e6) and out.frequency_Hz == pytest.approx(3.00001e9)
+
+
+def test_a_deflector_error_stays_out_of_the_lumped_ring_rf():
+    specs = [ElementSpec("CAV", "rf", 0.0, voltage_V=1.0e5, frequency_Hz=FREQ_HZ, occurrence=1), _deflector()]
+    sampled = [SampledError("CAV", 1, "PHASE", 0.01), SampledError("TD", 1, "PHASE", 0.5), SampledError("TD", 1, "VOLT", 3.0e3),
+               SampledError("TD", 1, "FREQ", 1.0e4), SampledError("D", 1, "PHASE", 0.2)]  # "D" is no deflector: kept, as before
+    rf = resolve_rf_errors(sampled, specs)
+    assert rf["phi_s"] == pytest.approx(0.21) and rf["Vrf_V"] == 0.0 and rf["omega_rf"] == 0.0
+    assert resolve_rf_errors(sampled)["phi_s"] == pytest.approx(0.71)  # without specs every sample counts, as before
+
+
+def _tdc_kick_px(phase_rad):
+    """Kick of a thin deflector on a particle at ``tau = 0``: ``V / (p0 c) * sin(phase)``, from the cavity's own definition."""
+    return 1.0e6 / (MC2_EV * math.sqrt((ENERGY_EV / MC2_EV) ** 2 - 1.0)) * math.sin(phase_rad)
+
+
+def test_a_phase_error_on_a_deflector_changes_its_kick_in_the_linac_and_the_ring():
+    specs = [_deflector(), ElementSpec("D", "drift", 1.0)]
+    errors = sample_errors(specs, [ErrorSpec("TD", "PHASE", 0.05, distribution="plus_or_minus")])
+    assert abs(errors[0].delta) == pytest.approx(0.05)
+    u = torch.zeros(1, 6, dtype=torch.float64)
+    expected = _tdc_kick_px(0.3 + errors[0].delta)
+    assert expected != pytest.approx(_tdc_kick_px(0.3), rel=1e-3)
+    out, _ = _linac(specs, errors=errors).track(u)
+    assert float(out[0, 1]) == pytest.approx(expected, rel=1e-12)
+    lattice = Lattice(15.0, ENERGY_EV, 0.0, 1.0e6, FREQ_HZ, 0.0, math.inf, 0.0, rest_mass_eV=MC2_EV)
+    for rf in ("lumped", "per_element"):
+        tracker = NativeTracker(specs, lattice, dtype=torch.float64, device="cpu", rf=rf, errors=errors)
+        out, _ = tracker.track(u, 1)
+        assert float(out[0, 1]) == pytest.approx(expected, rel=1e-12), rf
+        assert tracker._rf_error_delta["phi_s"] == 0.0, rf  # the deflector's error did not move the ring cavity
