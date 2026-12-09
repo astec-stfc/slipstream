@@ -28,7 +28,7 @@ A map is either a static magnetic field or a standing-wave RF field. For RF, `E 
 - Solenoid maps take the `Solenoid` offsets and rotations. Cavity maps cannot be placed.
 - The canonical emittances (`emit_can_*`) use the paraxial potential from the map's on-axis `Bz`, as for 1D solenoids.
 - `track_differentiable` has gradients for the amplitude of a map and the phase of a cavity map. A placed solenoid has no knobs.
-- ASTRA 3D field files and GDF files are not read. Convert them to the HDF5 layout below.
+- ASTRA 3D field files and GDF files are not read. Convert them to the HDF5 layout below; `examples/xD_fieldmaps/gdf_to_hdf5.py` does it for GPT 2D maps.
 
 ## Usage
 
@@ -42,17 +42,14 @@ one value per grid point, in any order. This is the LAURA layout, read here with
 | `3DMagnetoStatic` | `x`, `y`, `z`, `Bx`, `By`, `Bz` |
 | `3DElectroDynamic` | `x`, `y`, `z`, `Ex`, `Ey`, `Ez`, `Bx`, `By`, `Bz` |
 
-A GPT 2D solenoid map (columns `R`, `Z`, `Br`, `Bz`) converts with `easygdf`:
+GPT 2D maps convert with [`examples/xD_fieldmaps/gdf_to_hdf5.py`](../../../../examples/xD_fieldmaps/gdf_to_hdf5.py) (needs `easygdf`):
+a solenoid map with columns `R`, `Z`, `Br`, `Bz`, and an RF map with columns `R`, `Z`, `Er`, `Ez`, `H` as GPT's `map25D_TM` reads them.
+GPT applies `-sin(omega t + phi)` to its `H` column (the azimuthal B in tesla), the injector applies `+sin` to `Bphi`, so the script writes
+`Bphi = -H`. A file with the wrong sign is refused when it is read, by the check of B against E on the axis.
 
-```python
-import easygdf, h5py
-
-blocks = {b["name"]: b["value"] for b in easygdf.load("solenoid.gdf")["blocks"]}
-with h5py.File("solenoid.hdf5", "w") as h:
-    h.attrs["type"] = "2DMagnetoStatic"
-    for name, column in (("r", "R"), ("z", "Z"), ("Br", "Br"), ("Bz", "Bz")):
-        h[name] = blocks[column]
-```
+The GPT phase `phi` of `map25D_TM` is the `phase_rad` of the map: `Cavity(..., phase_deg=phi_deg + 90, crest_deg=-90)` with
+`absolute_phases=True`. With `e_max_V_per_m` set to the map's own signed on-axis peak of `Ez`, and `b_max_T` to its own signed on-axis peak of `Bz` times
+GPT's factor, the field is GPT's.
 
 Importing through LAURA additionally needs a `units` attribute on every dataset, and a `length` attribute on a `2DElectroDynamic` file.
 Arrays can be passed to `FieldMap2D` or `FieldMap3D` directly; the objects return `(Ex, Ey, Ez, Bx, By, Bz)` when called with
@@ -79,6 +76,13 @@ def field_map_from_hdf5(path: str | Path, *, e_max_V_per_m=None, b_max_T=None, f
   same map within 0.2 µm after 0.4 m, once both are taken to zero time step. At the 0.25 ps step used, the first-order time-step error of
   the injector push was up to 25 µm. The paraxial expansion of that solenoid's own on-axis profile differs from GPT by 53 µm at 5 mm and
   6.6 mm at 30 mm.
+- RF, on the CLARA 2.5-cell gun (Superfish, 0.25 mm grid, 96.6 MV/m on axis, 2998 MHz) and the main-solenoid map: 42 electrons from rest on
+  the cathode, out to 3 mm radius, no space charge, against GPT reading the same two maps, at three RF phases. Once both are taken to zero
+  time step the largest difference over the particles is 0.08 to 0.19 µm in position and 1e-5 in transverse `gamma beta` at the gun exit
+  (0.17 m), and 0.23 to 0.72 µm at 1.19 m. That is inside GPT's own tolerance: its `accuracy(6)` and `accuracy(8)` differ (checked at two of the
+  phases) by 0.1 to 0.2 µm at the exit and 1 to 3.5 µm at 1.19 m. At the 0.25 ps step the first-order time-step error of the injector push was 2 to 7 µm at the exit and
+  27 to 44 µm at 1.19 m. The 1D model of the same gun and solenoid (on-axis profiles with their paraxial expansion) differs from GPT by
+  0.7 to 5 µm at the exit and 22 to 66 µm at 1.19 m.
 
 ### Cost and paths
 
