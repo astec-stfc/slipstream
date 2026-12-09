@@ -1,11 +1,15 @@
-"""``periodic_twiss_table`` includes tilt and multipole terms (#104), checked against closed-form matrices and the x-y symmetry of a 90 degree roll."""
+"""``periodic_twiss_table`` includes tilt and multipole terms (#104), checked against closed-form matrices, the x-y symmetry of a 90 degree
+roll, the rotation of a ring rolled as a whole, and the dispersion of the tracked closed orbit. Also a phase advance above 180 degrees (#115)."""
 import math
 import warnings
 
 import numpy as np
 import pytest
+import torch
 
+from slipstream.analysis import nonlinear as nl
 from slipstream.tracking.native.lattice_import import ElementSpec as E
+from slipstream.tracking.native.ring import RingMap
 from slipstream.tracking.native.optics import periodic_twiss_table
 
 ENERGY_EV, MC2_EV = 3e9, 510998.95
@@ -52,10 +56,12 @@ def test_a_multipole_or_rolled_quadrupole_gives_the_closed_form_optics(first):
         assert (t.beta_x_m[0], t.beta_y_m[0])[plane] == pytest.approx(beta, rel=1e-6)
 
 
-def test_a_quadrupole_rolled_by_90_degrees_is_not_an_upright_one():
+def test_quadrupoles_rolled_by_90_degrees_are_not_upright_ones():
     upright = table([E("QF", "quad", 0.2, k1=QF), *REST])[0]
-    rolled = table([E("QF", "quad", 0.2, k1=QF, tilt=math.pi / 2), *REST])[0]
-    assert abs(rolled.beta_x_m[0] - upright.beta_x_m[0]) > 1.0  # it was equal before the fix
+    rolled = table([E("QF", "quad", 0.2, k1=QF, tilt=math.pi / 2), E("D", "drift", 1.0), E("QD", "quad", 0.2, k1=-1.5, tilt=math.pi / 2),
+                    E("D", "drift", 1.0)])[0]
+    assert abs(rolled.beta_x_m[0] - upright.beta_x_m[0]) > 1.0  # equal before the fix, which dropped the roll
+    assert rolled.beta_x_m[0] == pytest.approx(upright.beta_y_m[0], rel=1e-8)
 
 
 def ring(roll=0.0):
@@ -79,10 +85,32 @@ def test_a_ring_rolled_by_90_degrees_is_the_ring_with_x_and_y_swapped():
     assert np.abs(rolled.D_x_m).max() == pytest.approx(0.0, abs=1e-12)
 
 
-def test_small_rolls_are_ignored_with_a_warning_and_the_error_is_second_order():
+def test_a_ring_rolled_as_a_whole_is_the_plain_ring_rotated_about_the_axis():
+    """Rolling every magnet by ``theta`` conjugates each element matrix with the rotation of ``(x, y)``, so the dispersion vector of the
+    coupled map turns with it: ``D_x = cos(theta) D``, ``D_y = sin(theta) D``, to first order in ``theta`` (a vertical dispersion from the roll)."""
+    plain = table(ring())[0]
+    for roll in (5e-4, 1e-3):
+        with pytest.warns(UserWarning, match="ignores x-y coupling"):
+            rolled = table(ring(roll))[0]
+        np.testing.assert_allclose(rolled.D_y_m, math.sin(roll) * plain.D_x_m, rtol=1e-6, atol=1e-12)
+        np.testing.assert_allclose(rolled.D_x_m, math.cos(roll) * plain.D_x_m, rtol=1e-6)
+        np.testing.assert_allclose(rolled.Dp_y, math.sin(roll) * plain.Dp_x, rtol=1e-6, atol=1e-12)
+
+
+def test_dispersion_of_a_rolled_ring_matches_the_tracked_closed_orbit():
+    with pytest.warns(UserWarning, match="ignores x-y coupling"):
+        t = table(ring(1e-3))[0]
+    tracked = RingMap(ring(1e-3), ENERGY_EV, n_kicks=16, n_kicks_bend=64, integration_order=4, device="cpu", dtype=torch.float64)
+    h = 1e-6
+    up, down = nl.closed_orbit(tracked, h), nl.closed_orbit(tracked, -h)
+    assert t.D_x_m[0] == pytest.approx(float((up[0] - down[0]) / (2 * h)), rel=1e-6)
+    assert t.D_y_m[0] == pytest.approx(float((up[2] - down[2]) / (2 * h)), rel=1e-6)
+
+
+def test_beta_changes_at_second_order_in_a_small_roll():
     plain = table(ring())[0]
     errors = []
-    for roll in (1e-3, 2e-3):
+    for roll in (5e-4, 1e-3):
         with pytest.warns(UserWarning, match="ignores x-y coupling"):
             rolled = table(ring(roll))[0]
         errors.append(np.abs(rolled.beta_x_m / plain.beta_x_m - 1).max())
@@ -103,5 +131,17 @@ def test_exact_right_angle_and_zero_rolls_do_not_warn():
     E("QF", "multipole", 0.2, skew_multipoles=((1, QF),)),
 ])
 def test_strong_coupling_is_refused(spec):
-    with pytest.raises(NotImplementedError, match="QF: couples x and y"):
+    with pytest.raises(NotImplementedError, match="couples x and y"):
         table([spec, *REST])
+
+
+@pytest.mark.parametrize("k", [2.0, 3.0, 4.0])  # one-turn phase advance of 130, 200 and 270 degrees in x
+def test_a_phase_advance_above_180_degrees_gives_positive_beta_and_the_true_tune(k):
+    """#115: the tune was folded to ``1 - Q`` and beta took the sign of ``M12``."""
+    cell = [E("QF", "quad", 0.2, k1=k), E("D", "drift", 1.0), E("QD", "quad", 0.2, k1=-k), E("D", "drift", 1.0)]
+    t, qx, qy = table(cell * 5)
+    blocks = [(quad_matrix(k, 0.2), quad_matrix(-k, 0.2)), (quad_matrix(0, 1.0),) * 2, (quad_matrix(-k, 0.2), quad_matrix(k, 0.2)),
+              (quad_matrix(0, 1.0),) * 2]
+    tune, beta = closed_form([b[0] for b in blocks] * 5)
+    assert qx == pytest.approx(tune, rel=1e-6) and t.beta_x_m[0] == pytest.approx(beta, rel=1e-6) and beta > 0
+    assert qy == pytest.approx(closed_form([b[1] for b in blocks] * 5)[0], rel=1e-6) and t.beta_y_m[0] > 0

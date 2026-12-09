@@ -38,9 +38,9 @@ def _element_R(
     return torch.autograd.functional.jacobian(f, x0)
 
 
-# Largest x-y block of one element's matrix that the uncoupled periodic solution ignores quietly (the limit of ``linac_twiss_table``,
-# which passes a roll written as 1.5708) and the largest it ignores at all. Coupling enters beta at second order: 0.05 is about 0.3 %.
-_COUPLING_QUIET = 1e-5
+# x-y coupling of the one-turn matrix in normalised coordinates: the largest the uncoupled beta ignores without a warning, and the
+# largest it ignores at all. Beta changes at second order in it, unless the tunes are near the difference resonance.
+_COUPLING_QUIET = 1e-3
 _COUPLING_LIMIT = 0.05
 
 
@@ -56,13 +56,22 @@ def _propagate_twiss(beta0: float, alpha0: float, R: torch.Tensor) -> tuple[floa
 def _periodic_plane(Rblock: torch.Tensor, rcol: torch.Tensor) -> tuple[float, float, torch.Tensor, float]:
     """Compute periodic plane; see the module documentation for details."""
     cos_mu = ((Rblock[0, 0] + Rblock[1, 1]) / 2).clamp(-1, 1)
-    mu = torch.arccos(cos_mu)
-    sin_mu = torch.sin(mu)
+    sin_mu = torch.sign(Rblock[0, 1]) * torch.sqrt(1 - cos_mu * cos_mu)  # signed: beta > 0 for a phase advance above 180 degrees
+    mu = torch.atan2(sin_mu, cos_mu)
     beta = (Rblock[0, 1] / sin_mu).item()
     alpha = ((Rblock[0, 0] - Rblock[1, 1]) / (2 * sin_mu)).item()
     D = torch.linalg.solve(torch.eye(2, dtype=torch.float64) - Rblock, rcol)
-    Q_frac = (mu / (2 * math.pi)).item()
+    Q_frac = torch.remainder(mu / (2 * math.pi), 1.0).item()
     return beta, alpha, D, Q_frac
+
+
+def _one_turn_coupling(M: torch.Tensor, bx: float, ax: float, by: float, ay: float) -> float:
+    """Largest entry of the x-y blocks of the one-turn matrix in the normalised coordinates of the uncoupled Twiss parameters."""
+    def to_physical(beta: float, alpha: float) -> torch.Tensor:
+        return torch.tensor([[beta**0.5, 0.0], [-alpha / beta**0.5, 1.0 / beta**0.5]], dtype=torch.float64)
+    n = torch.block_diag(to_physical(bx, ax), to_physical(by, ay))
+    normalised = torch.linalg.solve(n, M[0:4, 0:4] @ n)
+    return max(normalised[0:2, 2:4].abs().max(), normalised[2:4, 0:2].abs().max()).item()
 
 
 def periodic_twiss_table(
@@ -70,8 +79,9 @@ def periodic_twiss_table(
     integration_order: int = 4, n_kicks_quad: int | None = None, n_kicks_sext: int | None = None,
 ) -> tuple[TwissTable, float, float]:
     """Compute periodic twiss table; see the module documentation for details. Each element's ``tilt`` and its ``multipoles``,
-    ``skew_multipoles`` and ``integrated_multipoles`` are included. The solution is uncoupled: coupling above ``0.05`` in an element's
-    matrix raises ``NotImplementedError``, and a smaller one (small roll errors) is ignored with a warning."""
+    ``skew_multipoles`` and ``integrated_multipoles`` are included. Beta and alpha are uncoupled and the dispersion is that of the
+    coupled linear map. Coupling of the one-turn matrix above ``0.05`` (normalised) raises ``NotImplementedError``; a smaller one
+    above ``1e-3`` (small roll errors) is ignored in beta with a warning."""
     Rs = [
         _element_R(
             s.length, s.angle, s.k1, s.k2, s.e1, s.e2, energy_eV, mc2_eV,
@@ -81,25 +91,21 @@ def periodic_twiss_table(
         )
         for s in specs
     ]
-    coupling, name = max(
-        ((max(R[0:2, 2:4].abs().max(), R[2:4, 0:2].abs().max()).item(), s.name) for s, R in zip(specs, Rs)), default=(0.0, ""),
-    )
-    if coupling > _COUPLING_LIMIT:
-        raise NotImplementedError(
-            f"{name}: couples x and y by {coupling:.3g} (a skew term or a roll that is not a multiple of 90 degrees), "
-            f"more than the {_COUPLING_LIMIT} the uncoupled periodic solution can ignore"
-        )
-    if coupling > _COUPLING_QUIET:
-        warnings.warn(
-            f"periodic_twiss_table ignores x-y coupling (largest {coupling:.2g}, element {name}); beta and dispersion are the uncoupled values",
-            stacklevel=2,
-        )
     M = torch.eye(6, dtype=torch.float64)
     for R in Rs:
         M = R @ M
 
-    beta_x0, alpha_x0, D_x0, Qx_frac = _periodic_plane(M[0:2, 0:2], M[0:2, 5])
-    beta_y0, alpha_y0, D_y0, Qy_frac = _periodic_plane(M[2:4, 2:4], M[2:4, 5])
+    beta_x0, alpha_x0, _, Qx_frac = _periodic_plane(M[0:2, 0:2], M[0:2, 5])
+    beta_y0, alpha_y0, _, Qy_frac = _periodic_plane(M[2:4, 2:4], M[2:4, 5])
+    coupling = _one_turn_coupling(M, beta_x0, alpha_x0, beta_y0, alpha_y0)
+    if not coupling <= _COUPLING_LIMIT:  # also true for nan
+        raise NotImplementedError(
+            f"the one-turn matrix couples x and y by {coupling:.3g} (skew terms, or rolls other than multiples of 90 degrees), "
+            f"more than the {_COUPLING_LIMIT} the uncoupled periodic solution can ignore"
+        )
+    if coupling > _COUPLING_QUIET:
+        warnings.warn(f"periodic_twiss_table ignores x-y coupling of {coupling:.2g} in beta and alpha (small roll errors)", stacklevel=2)
+    d4 = torch.linalg.solve(torch.eye(4, dtype=torch.float64) - M[0:4, 0:4], M[0:4, 5])  # dispersion of the coupled linear map
 
     n = len(specs)
     s_m = np.zeros(n)
@@ -115,17 +121,15 @@ def periodic_twiss_table(
 
     bx, ax = beta_x0, alpha_x0
     by, ay = beta_y0, alpha_y0
-    dx, dy = D_x0.clone(), D_y0.clone()
     s = 0.0
     for i, (spec, R) in enumerate(zip(specs, Rs)):
         s_m[i] = s
-        beta_x[i], alpha_x[i], D_x[i], Dp_x[i] = bx, ax, dx[0].item(), dx[1].item()
-        beta_y[i], alpha_y[i], D_y[i], Dp_y[i] = by, ay, dy[0].item(), dy[1].item()
+        beta_x[i], alpha_x[i], D_x[i], Dp_x[i] = bx, ax, d4[0].item(), d4[1].item()
+        beta_y[i], alpha_y[i], D_y[i], Dp_y[i] = by, ay, d4[2].item(), d4[3].item()
 
         bx, ax = _propagate_twiss(bx, ax, R[0:2, 0:2])
         by, ay = _propagate_twiss(by, ay, R[2:4, 2:4])
-        dx = R[0:2, 0:2] @ dx + R[0:2, 5]
-        dy = R[2:4, 2:4] @ dy + R[2:4, 5]
+        d4 = R[0:4, 0:4] @ d4 + R[0:4, 5]
         s += spec.length
 
     table = TwissTable(
