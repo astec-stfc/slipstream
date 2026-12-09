@@ -13,8 +13,9 @@ from ...constants import C_LIGHT
 from .fields import OnAxisFieldMap, _default_device_dtype, _scale_to_peak
 from .magnets import to_lab3, to_local3
 
-AMPERE_TOL = 0.1  # largest on-axis mismatch of an RF map's B against its E, as a fraction of the peak
-AXIS_FLOOR = 1e-2  # smallest on-axis longitudinal peak, as a fraction of the map's largest value, to scale from
+AMPERE_TOL = 0.1  # largest on-axis mismatch of an RF map's B against its E, as a fraction of the peak (3D: of the gain)
+PHASOR_DATASETS = tuple(c + p for c in ("Ex", "Ey", "Ez", "Bx", "By", "Bz") for p in ("Re", "Im"))
+AXIS_FLOOR = 1e-2  # smallest on-axis peak, as a fraction of the map's largest value, to scale from
 
 
 def _grid(coords: dict, fields: dict) -> tuple[list, dict]:
@@ -44,24 +45,53 @@ def _grid(coords: dict, fields: dict) -> tuple[list, dict]:
     return axes, out
 
 
-class GridFieldMap:
-    """Common part of :class:`FieldMap2D` and :class:`FieldMap3D`. A map with ``frequency_hz`` is a standing-wave RF
-    field, ``E cos(omega t + phase)`` and ``B sin(omega t + phase)``; without one it is a static magnetic field."""
+def _axis_weights(nodes) -> tuple[list, list]:
+    """``(value, slope)`` at 0 of a function sampled at ``nodes``, each a list of ``(index, weight)``. A node on 0 gives
+    its own value and the slope across its two neighbours; with none, the linear interpolation between the two nodes
+    around 0 and the slope between them."""
+    i = int(np.searchsorted(nodes, 0.0))
+    if i < len(nodes) and nodes[i] == 0.0:
+        if not 0 < i < len(nodes) - 1:
+            raise ValueError("field map: the axis x = y = 0 must lie inside the grid, not on its edge")
+        h = nodes[i + 1] - nodes[i - 1]
+        return [(i, 1.0)], [(i - 1, -1.0 / h), (i + 1, 1.0 / h)]
+    if not 0 < i < len(nodes):
+        raise ValueError("field map: the axis x = y = 0 must lie inside the grid")
+    h = nodes[i] - nodes[i - 1]
+    return [(i - 1, 1.0 + nodes[i - 1] / h), (i, -nodes[i - 1] / h)], [(i - 1, -1.0 / h), (i, 1.0 / h)]
 
-    def _setup(self, axes, columns, fields, z_nodes, on_axis_ez, on_axis_bz, e_max_V_per_m, b_max_T, frequency_hz,
-               phase_rad, z_offset, device, dtype):
+
+def _on_axis(f, wx, wy):
+    """The values along z of ``f`` (x, y, z array) under the weights ``wx`` and ``wy`` of :func:`_axis_weights`."""
+    return sum(a * b * f[i, j] for i, a in wx for j, b in wy)
+
+
+class GridFieldMap:
+    """Common part of :class:`FieldMap2D` and :class:`FieldMap3D`. A map with ``frequency_hz`` is an RF field: a
+    standing wave, ``E cos(omega t + phase)`` and ``B sin(omega t + phase)``, or, with complex components, the phasor
+    ``Re[(E, B) exp(i (omega t + phase))]``. Without a frequency it is a static magnetic field."""
+
+    def _setup(self, axes, columns, fields, z_nodes, reference, component, e_max_V_per_m, b_max_T, frequency_hz,
+               phase_rad, z_offset, device, dtype, phasor=False):
+        """``reference`` is the on-axis profile the amplitude is set from: ``Bz`` of a static map, the largest on-axis
+        component of E (named ``component``) of an RF map, complex for a phasor map."""
         device, dtype = _default_device_dtype(device, dtype)
         self.omega = 2.0 * math.pi * frequency_hz
         self.phase_rad = phase_rad
         self.z_offset = z_offset
-        peak, reference = (e_max_V_per_m, on_axis_ez) if frequency_hz else (b_max_T, on_axis_bz)
+        self.component, self.phasor = component, phasor
+        peak = e_max_V_per_m if frequency_hz else b_max_T
         if peak is None:
             raise ValueError("field map: an RF map needs e_max_V_per_m and a static magnetic map needs b_max_T")
         largest = max(np.abs(v).max() for k, v in fields.items() if k[0] == ("E" if frequency_hz else "B"))
-        if not np.abs(reference).max() > AXIS_FLOOR * largest:  # noise there would be scaled up to the amplitude
-            raise ValueError("field map: no longitudinal field on the axis to scale the amplitude from")
-        self.map = OnAxisFieldMap(z_nodes, reference, n_samples=len(z_nodes), device=device, dtype=dtype)
-        self.scale = _scale_to_peak(self.map.f, peak)
+        magnitude = np.abs(reference).max()
+        if not magnitude > AXIS_FLOOR * largest:  # noise there would be scaled up to the amplitude
+            raise ValueError("field map: no field on the axis to scale the amplitude from")
+        self.map = OnAxisFieldMap(z_nodes, np.real(reference), n_samples=len(z_nodes), device=device, dtype=dtype)
+        self.map_imag = (OnAxisFieldMap(z_nodes, np.imag(reference), n_samples=len(z_nodes), device=device, dtype=dtype)
+                         if phasor else None)
+        # a longitudinal map keeps the sign of its largest lobe; a phasor, or a transverse field, has no sign to keep
+        self.scale = peak / magnitude if phasor or component not in ("Ez", "Bz") else _scale_to_peak(self.map.f, peak)
         self.table = torch.as_tensor(np.stack([c.ravel() for c in columns], axis=1), device=device, dtype=dtype)
         self.origin = tuple(float(a[0]) for a in axes)
         self.step = tuple(float((a[-1] - a[0]) / (len(a) - 1)) for a in axes)
@@ -82,7 +112,7 @@ class GridFieldMap:
         """The ``("grid", place, payload)`` entry the injector's field kernel takes."""
         like = dict(device=self.table.device)
         payload = (len(self.shape), self.table, self.origin, self.step, self.shape,
-                   torch.as_tensor(self.scale, dtype=self.table.dtype, **like), self.z_offset,
+                   torch.as_tensor(self.scale, dtype=self.table.dtype, **like), self.z_offset, self.phasor,
                    self.omega, torch.as_tensor(self.phase_rad, dtype=torch.float64, **like))
         return ("grid", place, payload)
 
@@ -108,7 +138,7 @@ class FieldMap2D(GridFieldMap):
                  frequency_hz=0.0, phase_rad=0.0, z_offset=0.0, device=None, dtype=None):
         given = {k: v for k, v in dict(Er=Er, Ez=Ez, Br=Br, Bphi=Bphi, Bz=Bz).items() if v is not None}
         if not frequency_hz and (Er is not None or Ez is not None or Bphi is not None):
-            raise NotImplementedError("field map: a static map holds Br and Bz only")
+            raise NotImplementedError("field map: a static map holds Br and Bz only (an RF map needs frequency_hz)")
         (z_nodes, r_nodes), f = _grid({"z": z, "r": r}, given)
         if r_nodes[0] != 0.0:
             raise ValueError("field map: r must start on the axis, r = 0")
@@ -123,32 +153,61 @@ class FieldMap2D(GridFieldMap):
             return g
 
         columns = [over_r("Er"), f["Ez"], over_r("Br"), over_r("Bphi"), f["Bz"]]
-        self._setup((z_nodes, r_nodes), columns, f, z_nodes, f["Ez"][:, 0], f["Bz"][:, 0], e_max_V_per_m, b_max_T,
-                    frequency_hz, phase_rad, z_offset, device, dtype)
+        self._setup((z_nodes, r_nodes), columns, f, z_nodes, (f["Ez"] if frequency_hz else f["Bz"])[:, 0],
+                    "Ez" if frequency_hz else "Bz", e_max_V_per_m, b_max_T, frequency_hz, phase_rad, z_offset, device,
+                    dtype)
         if frequency_hz:
             self._check_ampere(2.0 * columns[3][:, 0], f["Ez"][:, 0])
 
 
 class FieldMap3D(GridFieldMap):
-    """A Cartesian map: one value per ``(x, y, z)`` point, with a node line on the axis ``x = y = 0``."""
+    """A Cartesian map: one value per ``(x, y, z)`` point, with the axis ``x = y = 0`` on a node or between two.
+    A component given as a complex array makes the map a phasor map: every component is then a complex amplitude,
+    ``E = Re[E_c exp(i (omega t + phase))]`` (a real component of a standing-wave map is the coefficient of ``cos`` for
+    E and of ``sin`` for B)."""
 
     def __init__(self, x, y, z, *, Ex=None, Ey=None, Ez=None, Bx=None, By=None, Bz=None, e_max_V_per_m=None,
                  b_max_T=None, frequency_hz=0.0, phase_rad=0.0, z_offset=0.0, device=None, dtype=None):
         names = ("Ex", "Ey", "Ez", "Bx", "By", "Bz")
-        given = {k: v for k, v in zip(names, (Ex, Ey, Ez, Bx, By, Bz)) if v is not None}
-        if not frequency_hz and (Ex is not None or Ey is not None or Ez is not None):
-            raise NotImplementedError("field map: a static map holds Bx, By and Bz only")
-        (x_nodes, y_nodes, z_nodes), f = _grid({"x": x, "y": y, "z": z}, given)
-        f = {k: f.get(k, np.zeros((len(x_nodes), len(y_nodes), len(z_nodes)))) for k in names}
-        i, j = (int(np.argmin(np.abs(a))) for a in (x_nodes, y_nodes))
-        if x_nodes[i] != 0.0 or y_nodes[j] != 0.0 or not (0 < i < len(x_nodes) - 1 and 0 < j < len(y_nodes) - 1):
-            raise ValueError("field map: x = 0 and y = 0 must be interior grid nodes")
-        self._setup((x_nodes, y_nodes, z_nodes), [f[k] for k in names], f, z_nodes, f["Ez"][i, j], f["Bz"][i, j],
-                    e_max_V_per_m, b_max_T, frequency_hz, phase_rad, z_offset, device, dtype)
+        given = {k: np.asarray(v) for k, v in zip(names, (Ex, Ey, Ez, Bx, By, Bz)) if v is not None}
+        phasor = any(np.iscomplexobj(v) for v in given.values())
+        if not frequency_hz and (phasor or Ex is not None or Ey is not None or Ez is not None):
+            raise NotImplementedError("field map: a static map holds Bx, By and Bz only (an RF map needs frequency_hz)")
+        parts = {k + p: {"Re": np.real, "Im": np.imag}[p](v) for k, v in given.items() for p in (("Re", "Im") if phasor else ("Re",))}
+        (x_nodes, y_nodes, z_nodes), grids = _grid({"x": x, "y": y, "z": z}, parts)
+        shape = (len(x_nodes), len(y_nodes), len(z_nodes))
+        f = {k: grids.get(k + "Re", np.zeros(shape)) + (1j * grids.get(k + "Im", np.zeros(shape)) if phasor else 0.0)
+             for k in names}
+        wx, wy = _axis_weights(x_nodes)[0], _axis_weights(y_nodes)[0]
+        reference, component = f["Bz"], "Bz"
         if frequency_hz:
-            curl = ((f["By"][i + 1, j] - f["By"][i - 1, j]) / (x_nodes[i + 1] - x_nodes[i - 1])
-                    - (f["Bx"][i, j + 1] - f["Bx"][i, j - 1]) / (y_nodes[j + 1] - y_nodes[j - 1]))
-            self._check_ampere(curl, f["Ez"][i, j])
+            component = max(("Ex", "Ey", "Ez"), key=lambda k: np.abs(_on_axis(f[k], wx, wy)).max())
+            reference = f[component]
+        columns = [f[k].real for k in names] + ([f[k].imag for k in names] if phasor else [])
+        self._setup((x_nodes, y_nodes, z_nodes), columns, f, z_nodes, _on_axis(reference, wx, wy), component,
+                    e_max_V_per_m, b_max_T, frequency_hz, phase_rad, z_offset, device, dtype, phasor=phasor)
+        if frequency_hz:
+            self._check_axis(f, x_nodes, y_nodes, z_nodes, phasor)
+
+    def _check_axis(self, f, x_nodes, y_nodes, z_nodes, phasor):
+        """``curl B = (i omega / c^2) E`` along the axis, all three components, as the least-squares gain of curl B on
+        E, which must be 1: catches B in the wrong unit, sign or normalisation, and is not thrown by the local errors of a
+        field solver (15 % of the peak on a 1 mm mesh), which cancel in the sum. A real B is the coefficient of ``sin``,
+        so its phasor is ``-i B``."""
+        (vx, dx), (vy, dy) = _axis_weights(x_nodes), _axis_weights(y_nodes)
+        b = {k: f[k] if phasor else -1j * f[k] for k in ("Bx", "By", "Bz")}
+        bx, by = (_on_axis(b[k], vx, vy) for k in ("Bx", "By"))
+        curl = (_on_axis(b["Bz"], vx, dy) - np.gradient(by, z_nodes, edge_order=2),
+                np.gradient(bx, z_nodes, edge_order=2) - _on_axis(b["Bz"], dx, vy),
+                _on_axis(b["By"], dx, vy) - _on_axis(b["Bx"], vx, dy))
+        expected = [1j * self.omega / C_LIGHT**2 * _on_axis(f[k], vx, vy) for k in ("Ex", "Ey", "Ez")]
+        gain = sum(np.vdot(e, c) for c, e in zip(curl, expected)) / sum(np.vdot(e, e).real for e in expected)
+        if abs(gain - 1.0) > AMPERE_TOL:
+            raise ValueError(
+                f"field map: B does not match E on the axis (curl B is {gain:.3g} of i omega E / c^2, not 1). An RF map "
+                "needs B in tesla for E in V/m; a real map has E as the coefficient of cos(omega t) and B of "
+                "sin(omega t), a complex one has both as complex amplitudes"
+            )
 
 
 def _interpolate(coords, origin, step, shape, table):
@@ -168,7 +227,7 @@ def _interpolate(coords, origin, step, shape, table):
 
 def grid_field(x, y, z, place, payload, e_factor, b_factor):
     """Lab-frame ``(Ex, Ey, Ez, Bx, By, Bz)`` of one map element, with its RF time factors."""
-    ndim, table, origin, step, shape, scale, z_offset = payload[:7]
+    ndim, table, origin, step, shape, scale, z_offset, phasor = payload[:8]
     xl, yl, zl = (x, y, z) if place is None else to_local3(x, y, z, place)
     if ndim == 2:
         r = torch.sqrt(xl * xl + yl * yl + 1e-30)  # the offset keeps the gradient finite on the axis
@@ -177,6 +236,9 @@ def grid_field(x, y, z, place, payload, e_factor, b_factor):
         b = (br_r * xl - bphi_r * yl, br_r * yl + bphi_r * xl, bz)
     else:
         values = _interpolate((xl, yl, zl - z_offset), origin, step, shape, table)
+        if phasor:  # Re[(re + i im) exp(i angle)], e_factor = cos(angle) and b_factor = sin(angle)
+            values = tuple(e_factor * re - b_factor * im for re, im in zip(values[:6], values[6:]))
+            e_factor = b_factor = 1.0
         e, b = values[:3], values[3:]
     e = tuple(v * scale * e_factor for v in e)
     b = tuple(v * scale * b_factor for v in b)
@@ -207,6 +269,12 @@ def field_map_from_hdf5(path: str | Path, *, e_max_V_per_m=None, b_max_T=None, f
     if kind == "2DElectroDynamic" and "Bphi" not in data and "Br" in data:
         data["Bphi"] = data.pop("Br")  # LAURA's name for the azimuthal field of an RF map
     cls, coords = (FieldMap2D, ("r", "z")) if kind[0] == "2" else (FieldMap3D, ("x", "y", "z"))
+    if kind == "3DElectroDynamic" and any(name in data for name in PHASOR_DATASETS):  # complex amplitudes
+        missing = [name for name in coords + PHASOR_DATASETS if name not in data]
+        if missing:
+            raise ValueError(f"{path}: a complex {kind} map lacks the datasets {missing}")
+        return cls(*(data[c] for c in coords), e_max_V_per_m=e_max_V_per_m, b_max_T=b_max_T, frequency_hz=frequency_hz,
+                   **{c: data[c + "Re"] + 1j * data[c + "Im"] for c in ("Ex", "Ey", "Ez", "Bx", "By", "Bz")}, **kwargs)
     if kind[0] == "2":
         components = ("Er", "Ez", "Bphi") if rf else ("Br", "Bz")
     else:

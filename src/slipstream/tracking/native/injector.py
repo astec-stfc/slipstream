@@ -575,6 +575,13 @@ class Injector:
             c = self.cavities[i]
             f = self._cavity_field(c)
             t_start = time.time()
+            if getattr(f, "component", "Ez") != "Ez":  # a deflecting map: no energy gain to maximise
+                c.crest_deg = 0.0 if c.crest_deg is None else c.crest_deg  # the map's own phase unless set
+                f.phase_rad = math.radians(c.crest_deg + c.phase_deg)
+                fields.append(f)
+                if verbose:
+                    print(f"auto-phase cavity {i + 1} ({Path(c.file).name}): deflecting map, no crest to find")
+                continue
             z_in, z_out = _field_span(f)  # by the field's own type, not the file name
 
             def energies(deg):
@@ -1346,6 +1353,8 @@ def _field_span(f) -> tuple[float, float]:
 
 def _crest_field(f):
     """CPU float64 Ez evaluator for a small phase batch; no transverse derivatives."""
+    if getattr(f, "component", "Ez") != "Ez":  # a deflecting map has no Ez on the axis
+        return lambda z, t: np.zeros_like(z)
     m = f.map
     zg = m.z0 + m.dz * np.arange(m.n)
     real = m.f.detach().cpu().numpy() * float(f.scale)
@@ -1362,9 +1371,12 @@ def _crest_field(f):
             return np.where((local >= 0.0) & (local <= f.length), value, 0.0)
     else:
         zg = m.z0 + f.z_offset + m.dz * np.arange(m.n)
+        imag = None if getattr(f, "map_imag", None) is None else f.map_imag.f.detach().cpu().numpy() * float(f.scale)
 
-        def ez(z, t):
-            return np.interp(z, zg, real, left=0.0, right=0.0) * np.cos(f.omega * t + phase)
+        def ez(z, t):  # a phasor map has an imaginary part too: Re[(re + i im) exp(i angle)]
+            angle = f.omega * t + phase
+            value = np.interp(z, zg, real, left=0.0, right=0.0) * np.cos(angle)
+            return value if imag is None else value - np.interp(z, zg, imag, left=0.0, right=0.0) * np.sin(angle)
     return ez
 
 

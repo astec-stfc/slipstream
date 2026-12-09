@@ -343,3 +343,166 @@ def test_map_gradients_match_finite_differences(tmp_path, knob, step):
     numeric = (out(value + step) - out(value - step)) / (2 * step)
     assert torch.isfinite(leaf.grad)
     assert float(leaf.grad) == pytest.approx(float(numeric), rel=1e-5)
+
+
+# --- 3D RF maps: graded grids, an axis between nodes, complex amplitudes, deflecting fields ---------------------------------
+
+PW_E0, PW_K = 30e6, 2.0 * math.pi / 0.1  # a plane wave along z, E along x: a transverse field on the axis, none along z
+PW_OMEGA = PW_K * C_LIGHT
+
+
+def plane_wave_points(x_nodes, y_nodes, z_nodes, sign=1.0):
+    """``E_c = x E0 exp(-i k z)`` and ``B_c = y (E0 / c) exp(-i k z)``, a travelling wave (the phasor is truly complex)."""
+    x, y, z = (a.ravel() for a in np.meshgrid(x_nodes, y_nodes, z_nodes, indexing="ij"))
+    wave = np.exp(-1j * PW_K * z)
+    zero = np.zeros(x.size)
+    return dict(x=x, y=y, z=z, ExRe=PW_E0 * wave.real, ExIm=PW_E0 * wave.imag, EyRe=zero, EyIm=zero, EzRe=zero, EzIm=zero,
+                BxRe=zero, BxIm=zero, ByRe=sign * PW_E0 / C_LIGHT * wave.real, ByIm=sign * PW_E0 / C_LIGHT * wave.imag,
+                BzRe=zero, BzIm=zero)
+
+
+PW_Z = np.arange(0.0, 0.5 + 1e-9, 5e-4)
+
+
+def test_3d_map_with_no_node_on_the_axis_matches_the_pillbox():
+    half = np.arange(0.25e-3, 0.016, 0.5e-3)  # x and y nodes at +-0.25 mm, +-0.75 mm ...: none on the axis
+    axis, z_axis = np.concatenate([-half[::-1], half]), np.arange(0.0, PILL_L + 1e-9, 5e-4)
+    x, y, z = (a.ravel() for a in np.meshgrid(axis, axis, z_axis, indexing="ij"))
+    r = np.hypot(x, y)
+    k = PILL_OMEGA / C_LIGHT
+    bphi = -PILL_E0 / C_LIGHT * j1(k * r)
+    m = FieldMap3D(x, y, z, Ez=PILL_E0 * j0(k * r), Bx=-bphi * y / r, By=bphi * x / r, e_max_V_per_m=PILL_E0,
+                   frequency_hz=PILL_OMEGA / (2 * math.pi), device="cpu")
+    px, py, pz = random_points(300, 0.015, 1e-3, PILL_L - 1e-3)
+    pr, t = np.hypot(px, py), 3.7e-11
+    got = m(*[torch.from_numpy(v) for v in (px, py, pz)], t)
+    angle = PILL_OMEGA * t
+    bphi_t = -PILL_E0 / C_LIGHT * j1(k * pr) * math.sin(angle)
+    assert relative_error(got[2:3], (PILL_E0 * j0(k * pr) * math.cos(angle),), PILL_E0) < 5e-4
+    assert relative_error(got[3:5], (-bphi_t * py / pr, bphi_t * px / pr), PILL_E0 / C_LIGHT) < 5e-4
+    assert float(m(*[torch.tensor([v]) for v in (0.0, 0.0, 0.02)], t)[2]) == pytest.approx(PILL_E0 * math.cos(angle), rel=5e-4)
+    outside = m(torch.tensor([0.0, 0.0]), torch.tensor([0.0, 0.0]), torch.tensor([-1e-3, PILL_L + 1e-3]), t)
+    assert all(float(c.abs().max()) == 0.0 for c in outside)  # and the field stops at the ends of the grid
+
+
+def test_a_complex_map_is_a_phase_rotation_of_a_real_one():
+    axis, z_axis = np.linspace(-0.016, 0.016, 33), np.linspace(0.0, PILL_L, 51)
+    x, y, z = (a.ravel() for a in np.meshgrid(axis, axis, z_axis, indexing="ij"))
+    r = np.hypot(x, y)
+    safe = np.where(r > 0, r, 1.0)
+    k = PILL_OMEGA / C_LIGHT
+    ez, bphi = PILL_E0 * j0(k * r), -PILL_E0 / C_LIGHT * j1(k * r)
+    frequency, psi = PILL_OMEGA / (2 * math.pi), 0.7
+    real = FieldMap3D(x, y, z, Ez=ez, Bx=-bphi * y / safe, By=bphi * x / safe, e_max_V_per_m=PILL_E0, frequency_hz=frequency,
+                      phase_rad=0.3, device="cpu")
+    # B = B_map sin(angle) = Re[-i B_map exp(i angle)], and a common factor exp(i psi) is undone by phase - psi
+    turn = np.exp(1j * psi)
+    cplx = FieldMap3D(x, y, z, Ez=ez * turn, Bx=-1j * -bphi * y / safe * turn, By=-1j * bphi * x / safe * turn,
+                      e_max_V_per_m=PILL_E0, frequency_hz=frequency, phase_rad=0.3 - psi, device="cpu")
+    assert cplx.phasor and not real.phasor and cplx.scale == pytest.approx(real.scale, rel=1e-12)
+    px, py, pz = random_points(200, 0.015, 1e-3, PILL_L - 1e-3)
+    for t in (0.0, 3.7e-11, 9e-11):
+        a, b = (m(*[torch.from_numpy(v) for v in (px, py, pz)], t) for m in (real, cplx))
+        for ca, cb in zip(a, b):
+            torch.testing.assert_close(ca, cb, atol=1e-9 * PILL_E0, rtol=0.0)
+
+
+def test_a_complex_gun_map_autophases_to_the_crest_of_its_real_twin_rotated_by_its_phase(tmp_path):
+    axis, z_axis = np.linspace(-0.016, 0.016, 33), np.linspace(0.0, PILL_L, 51)
+    x, y, z = (a.ravel() for a in np.meshgrid(axis, axis, z_axis, indexing="ij"))
+    r = np.hypot(x, y)
+    safe, k, zero = np.where(r > 0, r, 1.0), PILL_OMEGA / C_LIGHT, np.zeros_like(x)
+    b = PILL_E0 / C_LIGHT * j1(k * r)
+    real = dict(Ex=zero, Ey=zero, Ez=PILL_E0 * j0(k * r), Bx=b * y / safe, By=-b * x / safe, Bz=zero)
+    psi = 0.7  # E and B both turned by exp(i psi): the field at phase phi is the real map's at phi + psi
+    cplx = {f"{c}{part}": f(v * np.exp(1j * psi) * (-1j if c[0] == "B" else 1.0))
+            for c, v in real.items() for part, f in (("Re", np.real), ("Im", np.imag))}
+    rows = np.zeros((2, 10))
+    rows[:, 7], rows[:, 8], rows[:, 9] = -1e-6, 1, -1
+    np.savetxt(tmp_path / "beam.astra", rows)
+
+    def crest(name, data):
+        path = write_map(tmp_path / f"{name}.hdf5", "3DElectroDynamic", dict(x=x, y=y, z=z, **data))
+        m = Injector("beam.astra", PILL_L, base_dir=tmp_path,
+                     cavities=[Cavity(path, 0.0, PILL_E0, PILL_OMEGA / (2 * math.pi))])
+        gains = m.auto_phase(verbose=False)
+        return m.cavities[0].crest_deg, gains[0]
+
+    (crest_real, gain_real), (crest_cplx, gain_cplx) = crest("real", real), crest("cplx", cplx)
+    assert gain_real > 0.05 and gain_cplx == pytest.approx(gain_real, rel=1e-3)  # read off the 0.2 degree grid
+    assert abs((crest_cplx - crest_real + math.degrees(psi) + 180.0) % 360.0 - 180.0) < 0.3  # the scan's 0.2 degree grid
+
+
+@pytest.mark.parametrize("x_nodes", [[-0.01, 0.0, 0.01], [-0.015, -0.005, 0.005, 0.015]])
+def test_travelling_plane_wave_map_follows_the_exact_equations_of_motion(tmp_path, x_nodes):
+    path = write_map(tmp_path / "wave.hdf5", "3DElectroDynamic", plane_wave_points(x_nodes, x_nodes, PW_Z))
+    frequency, phase_deg = PW_OMEGA / (2 * math.pi), 200.0
+    state0 = [2e-3, -1e-3, 1e-3, 0.1 * C_LIGHT, 0.0, 2.0 * C_LIGHT]
+    n_steps, dt = 4800, 2.5e-14
+
+    def fields(t, s):
+        wave = PW_E0 * math.cos(PW_OMEGA * t - PW_K * s[2] + math.radians(phase_deg - 90.0))
+        return np.array([wave, 0.0, 0.0]), np.array([0.0, wave / C_LIGHT, 0.0])
+
+    def rhs(t, s):
+        v = s[3:] / math.sqrt(1.0 + s[3:] @ s[3:] / C_LIGHT**2)
+        e, b = fields(t, s)
+        return np.concatenate([v, QM * (e + np.cross(v, b))])
+
+    reference = solve_ivp(rhs, (0.0, n_steps * dt), state0, rtol=1e-11, atol=1e-12).y[:, -1]
+
+    m = Injector("", 1.0, absolute_phases=True, dt_s=dt, base_dir=tmp_path, space_charge=SpaceChargeSettings(enabled=False),
+                 cavities=[Cavity(path, 0.0, PW_E0, frequency, phase_deg=phase_deg, crest_deg=-90.0)])
+    end = run(m, beam(*state0), n_steps)
+    got = np.array([float(end[c][0]) for c in ("x", "y", "z", "ux", "uy", "uz")])
+    assert reference[2] < 0.04 and abs(reference[3] - state0[3]) > 0.05 * C_LIGHT  # a long path, and the wave deflected it
+    # What is left is mostly the linear interpolation in z (0.5 mm nodes, so up to (k dz)^2 / 8 = 1e-4 of the field, a bound
+    # of 6e4 m/s on the momentum, the signs of the error mostly cancelling: 6.7e3 measured, 2e3 with 0.25 mm nodes); the
+    # first-order push contributes 1.6e3 m/s at this dt and halves with it
+    np.testing.assert_allclose(got[:3], reference[:3], atol=5e-7)
+    np.testing.assert_allclose(got[3:], reference[3:], atol=3e4)
+
+
+def test_a_deflecting_map_is_scaled_by_its_transverse_field_and_has_no_crest(tmp_path):
+    nodes = [-0.01, 0.0, 0.01]
+    path = write_map(tmp_path / "wave.hdf5", "3DElectroDynamic", plane_wave_points(nodes, nodes, PW_Z))
+    m = field_map_from_hdf5(path, e_max_V_per_m=0.5 * PW_E0, frequency_hz=PW_OMEGA / (2 * math.pi), device="cpu")
+    assert m.component == "Ex" and m.scale == pytest.approx(0.5)
+    out = m(torch.tensor([0.0]), torch.tensor([0.0]), torch.tensor([0.1]), 0.0)  # 0.1 m is one wavelength: exp(-ikz) = 1
+    assert float(out[0]) == pytest.approx(0.5 * PW_E0) and float(out[4]) == pytest.approx(0.5 * PW_E0 / C_LIGHT)
+    rows = np.zeros((2, 10))
+    rows[:, 7], rows[:, 8], rows[:, 9] = -1e-6, 1, -1
+    np.savetxt(tmp_path / "beam.astra", rows)
+    machine_ = Injector("beam.astra", 0.3, base_dir=tmp_path,
+                        cavities=[Cavity(path, 0.0, PW_E0, PW_OMEGA / (2 * math.pi), phase_deg=15.0)])
+    assert machine_.auto_phase(verbose=False) == [0.0]
+    assert machine_.cavities[0].crest_deg == 0.0
+
+
+@pytest.mark.parametrize("change, message", [(lambda p: {**p, "ByRe": -p["ByRe"], "ByIm": -p["ByIm"]}, "does not match E"),
+                                             (lambda p: {k: 1.5 * v if k[0] == "B" else v for k, v in p.items()}, "does not match E"),
+                                             (lambda p: {k: v for k, v in p.items() if k != "BzIm"}, "BzIm")])
+def test_complex_maps_with_b_of_the_wrong_sign_size_or_missing_are_refused(tmp_path, change, message):
+    nodes = [-0.01, 0.0, 0.01]
+    path = write_map(tmp_path / "wave.hdf5", "3DElectroDynamic", change(plane_wave_points(nodes, nodes, PW_Z)))
+    with pytest.raises(ValueError, match=message):
+        field_map_from_hdf5(path, e_max_V_per_m=PW_E0, frequency_hz=PW_OMEGA / (2 * math.pi), device="cpu")
+
+
+@pytest.mark.parametrize("knob, step", [("cavities[0].phase_deg", 1e-3), ("cavities[0].e_max_V_per_m", 1e3)])
+def test_complex_map_gradients_match_finite_differences(tmp_path, knob, step):
+    nodes = [-0.01, 0.0, 0.01]
+    path = write_map(tmp_path / "wave.hdf5", "3DElectroDynamic", plane_wave_points(nodes, nodes, PW_Z))
+    m = machine(tmp_path, cavities=[Cavity(path, 0.0, PW_E0, PW_OMEGA / (2 * math.pi), phase_deg=200.0, crest_deg=-90.0)])
+    start = beam([0.0, 2e-3], [0.0, -1e-3], 2e-3, 0.0, 0.0, 2.0 * C_LIGHT)
+    value = {"cavities[0].phase_deg": 200.0, "cavities[0].e_max_V_per_m": PW_E0}[knob]
+
+    def out(v):
+        p = run(m, start, 150, params={knob: v})
+        return p["ux"].sum() + p["uy"].sum() + p["uz"].sum()
+
+    leaf = torch.tensor(value, dtype=torch.float64, requires_grad=True)
+    out(leaf).backward()
+    numeric = (out(value + step) - out(value - step)) / (2 * step)
+    assert torch.isfinite(leaf.grad)
+    assert float(leaf.grad) == pytest.approx(float(numeric), rel=1e-5)
