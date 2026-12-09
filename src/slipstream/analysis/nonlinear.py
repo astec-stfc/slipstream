@@ -22,6 +22,16 @@ class LinearOptics(NamedTuple):
     alpha_y: torch.Tensor
 
 
+def _float64_ring(ring: RingMap, create_graph: bool) -> RingMap:
+    """The ring itself, or its float64 reference for a ``double_single`` ring. A ``double_single`` ring holds its strengths as
+    Python floats, so ``create_graph=True`` would silently return optics without strength gradients: refuse it."""
+    if not ring.double_single:
+        return ring
+    if create_graph:
+        raise ValueError("create_graph needs a ring without double_single, which keeps no strength gradients")
+    return ring.float64_reference()
+
+
 def _residual_turn(ring: RingMap, co: torch.Tensor, create_graph: bool) -> torch.Tensor:
     """One-particle turn for Newton residuals. A packed Warp turn takes ~0.4 ms where the
     launch-bound eager PyTorch turn takes ~0.6 s on CUDA; otherwise eager, so compiled maps
@@ -60,6 +70,8 @@ def closed_orbit(ring: RingMap, delta: float = 0.0, iters: int = 8, create_graph
     """Transverse fixed point ``(x, px, y, py)`` of the one-turn map at fixed
     ``delta`` by Newton iteration (converges to round-off in ~3 steps for
     a stable ring). Returns the full ``(6,)`` state (``tau=0``)."""
+    if create_graph:
+        ring = _float64_ring(ring, create_graph)  # raises for double_single
     if not create_graph:
         tol = 1e-13 if ring.dtype == torch.float64 else 1e-6
         co = torch.zeros(6, dtype=ring.dtype, device=ring.device)
@@ -88,8 +100,7 @@ def linear_optics(ring: RingMap, delta: float = 0.0, create_graph: bool = False)
     """Uncoupled per-plane tunes/Twiss from the one-turn Jacobian at the
     closed orbit. ``create_graph=True`` keeps everything differentiable in
     the ring's tensor strengths."""
-    if ring.double_single:
-        ring = ring.float64_reference()
+    ring = _float64_ring(ring, create_graph)
     co, M = _closed_orbit_and_matrix(ring, delta, 8, create_graph)
     if max(M[:2, 2:4].abs().max().item(), M[2:4, :2].abs().max().item()) > (1e-10 if M.dtype == torch.float64 else 1e-5):
         raise ValueError("coupled transverse map: use coupled_optics and coupled_signals")
@@ -119,10 +130,7 @@ def linear_map(
     second order in ``state - origin``: no chromaticity, detuning, aperture or losses.
     ``create_graph=True`` keeps ``M`` and ``image`` differentiable in the ring's tensor strengths."""
     device = ring.device
-    if ring.double_single:
-        if create_graph:
-            raise ValueError("create_graph needs a ring without double_single, which keeps no strength gradients")
-        ring = ring.float64_reference()
+    ring = _float64_ring(ring, create_graph)
     n = len(ring.params)
     stop = n if stop is None else stop
     if not 0 <= start < stop <= n:
@@ -148,8 +156,7 @@ class CoupledOptics(NamedTuple):
 
 def coupled_optics(ring: RingMap, delta: float = 0.0, create_graph: bool = False) -> CoupledOptics:
     """Stable 4D normal modes from symplectically normalized eigenvectors."""
-    if ring.double_single:
-        ring = ring.float64_reference()
+    ring = _float64_ring(ring, create_graph)
     co, M = _closed_orbit_and_matrix(ring, delta, 8, create_graph)
     A = M[:4, :4]
     J = A.new_tensor([[0, 1, 0, 0], [-1, 0, 0, 0], [0, 0, 0, 1], [0, 0, -1, 0]])
