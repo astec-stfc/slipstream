@@ -13,7 +13,8 @@ Linearizes actual native per-element transport using autograd, solves periodic p
 - `periodic_twiss_table` includes each magnet's `tilt` and its `multipoles`, `skew_multipoles` and `integrated_multipoles` terms, so a vertical bend disperses in `y` and an order-1 `MULT` focuses. It is the design-orbit optics: `dx`/`dy` offsets are not applied, and neither are the `errors=` of a tracker (`NativeTracker(ibs=True)` builds its table from the unperturbed lattice).
 - Beta, alpha and the tunes are uncoupled (the 2x2 blocks of the one-turn matrix); the dispersion is that of the coupled linear map, so a roll gives a vertical dispersion (a ring rolled as a whole by `theta` has `D_y = sin(theta) D_x`).
 - The coupling is measured by the largest entry of the `x`-`y` blocks of the one-turn matrix in the normalised coordinates of the uncoupled Twiss parameters. Above `0.05` (skew terms, or rolls far from a multiple of 90 degrees) `periodic_twiss_table` raises `NotImplementedError`. Above `1e-3` (a few hundred microradians of roll error on many magnets) it warns once that beta and alpha ignore it. Beta changes at second order in the coupling, unless the tunes are near the difference resonance, where it is first order and this table is not valid. A tracker with `ibs=True` raises for such a lattice when it is built; there is no option to proceed.
-- The phase advance may exceed 180 degrees: beta is positive and the tune is the fractional tune (#115).
+- The phase advance may exceed 180 degrees: beta is positive and the tune is the fractional tune (#115). An unstable plane raises `ValueError`.
+- A `tilt` within `1e-5` rad of a multiple of 90 degrees (1.5708, as lattice files write it) is taken as exact, as in `linac_twiss_table`; other rolls are applied as written.
 
 ### `_element_R`
 
@@ -31,8 +32,8 @@ transfer-matrix block.
 
 ### `_periodic_plane`
 
-Periodic (matched) beta/alpha/dispersion/tune for one plane's 2x2
-transfer-matrix block and delta-column coupling -- same formulas as
+Periodic (matched) beta/alpha/tune for one plane's 2x2
+transfer-matrix block, with the signed phase advance (`atan2`), so beta is positive above 180 degrees. Raises `ValueError` for an unstable plane. Same formulas as
 ## Usage
 
 Call `periodic_twiss_table` with element specs, reference energy and matching integration settings to obtain a `TwissTable`, including IBS segment weights.

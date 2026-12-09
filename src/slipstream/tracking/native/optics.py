@@ -53,16 +53,24 @@ def _propagate_twiss(beta0: float, alpha0: float, R: torch.Tensor) -> tuple[floa
     return beta1, alpha1
 
 
-def _periodic_plane(Rblock: torch.Tensor, rcol: torch.Tensor) -> tuple[float, float, torch.Tensor, float]:
+def _periodic_plane(Rblock: torch.Tensor) -> tuple[float, float, float]:
     """Compute periodic plane; see the module documentation for details."""
-    cos_mu = ((Rblock[0, 0] + Rblock[1, 1]) / 2).clamp(-1, 1)
+    cos_mu = (Rblock[0, 0] + Rblock[1, 1]) / 2
+    if not abs(cos_mu.item()) < 1:
+        raise ValueError(f"linearly unstable plane, cos(mu)={cos_mu.item():.6f}")
     sin_mu = torch.sign(Rblock[0, 1]) * torch.sqrt(1 - cos_mu * cos_mu)  # signed: beta > 0 for a phase advance above 180 degrees
     mu = torch.atan2(sin_mu, cos_mu)
     beta = (Rblock[0, 1] / sin_mu).item()
     alpha = ((Rblock[0, 0] - Rblock[1, 1]) / (2 * sin_mu)).item()
-    D = torch.linalg.solve(torch.eye(2, dtype=torch.float64) - Rblock, rcol)
     Q_frac = torch.remainder(mu / (2 * math.pi), 1.0).item()
-    return beta, alpha, D, Q_frac
+    return beta, alpha, Q_frac
+
+
+def _snapped(tilt: float) -> float:
+    """``tilt``, or the nearest multiple of 90 degrees within 1e-5 rad of it (a right angle as lattice files write it, 1.5708, is exact),
+    as ``linac_twiss_table`` does: the roll left over would count as coupling."""
+    quarter = round(tilt / (math.pi / 2)) * (math.pi / 2)
+    return quarter if abs(tilt - quarter) < 1e-5 else tilt
 
 
 def _one_turn_coupling(M: torch.Tensor, bx: float, ax: float, by: float, ay: float) -> float:
@@ -87,7 +95,7 @@ def periodic_twiss_table(
             s.length, s.angle, s.k1, s.k2, s.e1, s.e2, energy_eV, mc2_eV,
             slice_count(s, n_kicks, n_kicks_bend, n_kicks_quad, n_kicks_sext), integration_order,
             s.hgap, s.fint, s.edge_order, s.edge1_effects, s.edge2_effects,
-            s.tilt, s.k3, s.multipoles, s.skew_multipoles, s.integrated_multipoles,
+            _snapped(s.tilt), s.k3, *(tuple(map(tuple, t)) for t in (s.multipoles, s.skew_multipoles, s.integrated_multipoles)),
         )
         for s in specs
     ]
@@ -95,8 +103,8 @@ def periodic_twiss_table(
     for R in Rs:
         M = R @ M
 
-    beta_x0, alpha_x0, _, Qx_frac = _periodic_plane(M[0:2, 0:2], M[0:2, 5])
-    beta_y0, alpha_y0, _, Qy_frac = _periodic_plane(M[2:4, 2:4], M[2:4, 5])
+    beta_x0, alpha_x0, Qx_frac = _periodic_plane(M[0:2, 0:2])
+    beta_y0, alpha_y0, Qy_frac = _periodic_plane(M[2:4, 2:4])
     coupling = _one_turn_coupling(M, beta_x0, alpha_x0, beta_y0, alpha_y0)
     if not coupling <= _COUPLING_LIMIT:  # also true for nan
         raise NotImplementedError(
@@ -104,7 +112,10 @@ def periodic_twiss_table(
             f"more than the {_COUPLING_LIMIT} the uncoupled periodic solution can ignore"
         )
     if coupling > _COUPLING_QUIET:
-        warnings.warn(f"periodic_twiss_table ignores x-y coupling of {coupling:.2g} in beta and alpha (small roll errors)", stacklevel=2)
+        warnings.warn(
+            f"periodic_twiss_table ignores x-y coupling of {coupling:.2g} in beta and alpha (small roll errors); "
+            "not valid near the difference resonance", stacklevel=2,
+        )
     d4 = torch.linalg.solve(torch.eye(4, dtype=torch.float64) - M[0:4, 0:4], M[0:4, 5])  # dispersion of the coupled linear map
 
     n = len(specs)

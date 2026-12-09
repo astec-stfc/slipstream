@@ -127,12 +127,25 @@ def test_exact_right_angle_and_zero_rolls_do_not_warn():
 
 
 @pytest.mark.parametrize("spec", [
-    E("QF", "quad", 0.2, k1=QF, tilt=math.pi / 4),
-    E("QF", "multipole", 0.2, skew_multipoles=((1, QF),)),
+    E("SK", "quad", 0.2, k1=0.5, tilt=math.pi / 4),
+    E("SK", "multipole", 0.2, skew_multipoles=((1, 0.5),)),
 ])
 def test_strong_coupling_is_refused(spec):
     with pytest.raises(NotImplementedError, match="couples x and y"):
-        table([spec, *REST])
+        table([spec, *ring()])
+
+
+def test_an_unstable_plane_is_reported_as_such():
+    with pytest.raises(ValueError, match="linearly unstable plane"):
+        table([E("Q", "quad", 0.2, k1=-5.0), E("D", "drift", 5.0)])
+
+
+def test_a_right_angle_written_to_four_decimals_is_exact_in_a_long_ring():
+    """The leftover roll of 3.7e-6 rad on every magnet would add up to coupling over the ring."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        t = table(ring(1.5708) * 6)[0]
+    assert np.abs(t.D_x_m).max() == pytest.approx(0.0, abs=1e-12)
 
 
 @pytest.mark.parametrize("k", [2.0, 3.0, 4.0])  # one-turn phase advance of 130, 200 and 270 degrees in x
