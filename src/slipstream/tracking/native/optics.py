@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import functools
 import math
+import warnings
 
 import numpy as np
 import torch
@@ -37,6 +38,12 @@ def _element_R(
     return torch.autograd.functional.jacobian(f, x0)
 
 
+# Largest x-y block of one element's matrix that the uncoupled periodic solution ignores quietly (the limit of ``linac_twiss_table``,
+# which passes a roll written as 1.5708) and the largest it ignores at all. Coupling enters beta at second order: 0.05 is about 0.3 %.
+_COUPLING_QUIET = 1e-5
+_COUPLING_LIMIT = 0.05
+
+
 def _propagate_twiss(beta0: float, alpha0: float, R: torch.Tensor) -> tuple[float, float]:
     """Compute propagate twiss; see the module documentation for details."""
     gamma0 = (1.0 + alpha0 * alpha0) / beta0
@@ -62,15 +69,31 @@ def periodic_twiss_table(
     specs: list[ElementSpec], energy_eV: float, mc2_eV: float, n_kicks: int = 16, n_kicks_bend: int = 64,
     integration_order: int = 4, n_kicks_quad: int | None = None, n_kicks_sext: int | None = None,
 ) -> tuple[TwissTable, float, float]:
-    """Compute periodic twiss table; see the module documentation for details."""
+    """Compute periodic twiss table; see the module documentation for details. Each element's ``tilt`` and its ``multipoles``,
+    ``skew_multipoles`` and ``integrated_multipoles`` are included. The solution is uncoupled: coupling above ``0.05`` in an element's
+    matrix raises ``NotImplementedError``, and a smaller one (small roll errors) is ignored with a warning."""
     Rs = [
         _element_R(
             s.length, s.angle, s.k1, s.k2, s.e1, s.e2, energy_eV, mc2_eV,
             slice_count(s, n_kicks, n_kicks_bend, n_kicks_quad, n_kicks_sext), integration_order,
             s.hgap, s.fint, s.edge_order, s.edge1_effects, s.edge2_effects,
+            s.tilt, s.k3, s.multipoles, s.skew_multipoles, s.integrated_multipoles,
         )
         for s in specs
     ]
+    coupling, name = max(
+        ((max(R[0:2, 2:4].abs().max(), R[2:4, 0:2].abs().max()).item(), s.name) for s, R in zip(specs, Rs)), default=(0.0, ""),
+    )
+    if coupling > _COUPLING_LIMIT:
+        raise NotImplementedError(
+            f"{name}: couples x and y by {coupling:.3g} (a skew term or a roll that is not a multiple of 90 degrees), "
+            f"more than the {_COUPLING_LIMIT} the uncoupled periodic solution can ignore"
+        )
+    if coupling > _COUPLING_QUIET:
+        warnings.warn(
+            f"periodic_twiss_table ignores x-y coupling (largest {coupling:.2g}, element {name}); beta and dispersion are the uncoupled values",
+            stacklevel=2,
+        )
     M = torch.eye(6, dtype=torch.float64)
     for R in Rs:
         M = R @ M

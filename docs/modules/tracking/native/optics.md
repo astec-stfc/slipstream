@@ -10,6 +10,8 @@ Linearizes actual native per-element transport using autograd, solves periodic p
 
 - Periodic optics requires stable supported per-plane transport.
 - Use the same slicing and edge conventions as the tracker for consistent optics.
+- `periodic_twiss_table` includes each magnet's `tilt` and its `multipoles`, `skew_multipoles` and `integrated_multipoles` terms, so a vertical bend disperses in `y` and an order-1 `MULT` focuses. It is the design-orbit optics: `dx`/`dy` offsets are not applied, and neither are the `errors=` of a tracker (`NativeTracker(ibs=True)` builds its table from the unperturbed lattice).
+- The solution is uncoupled. An element whose matrix couples `x` and `y` by more than `0.05` (a skew term, or a roll far from a multiple of 90 degrees) raises `NotImplementedError`. A smaller coupling, such as a roll error of a few milliradians, is ignored with a `UserWarning` (above `1e-5`): it changes beta at second order, `0.05` being about 0.3 %, and the vertical dispersion it creates is not in the table.
 
 ### `_element_R`
 
