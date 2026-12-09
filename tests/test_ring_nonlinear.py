@@ -112,11 +112,15 @@ def test_linear_map_of_double_single_ring_is_float64_on_the_ring_device(device):
 def test_double_single_ring_refuses_strength_gradients_instead_of_dropping_them(analysis):
     """#97: a ``double_single`` ring holds its strengths as floats, so the gradient of its optics was silently ``None``."""
     k = torch.tensor(1.5, dtype=torch.float64, requires_grad=True)
-    ds = RingMap(fodo().specs, 3e9, device="cpu", n_kicks=4, double_single=True)
+    ds = RingMap(fodo().specs, 3e9, device="cpu", n_kicks=4, double_single=True).with_strengths(k1={"QF": k})
     with pytest.raises(ValueError, match="create_graph"):
-        analysis(ds.with_strengths(k1={"QF": k}), create_graph=True)
-    # the same call on a plain float64 ring keeps the gradient, and equals a central difference of the tune
-    ring = fodo()
+        analysis(ds, create_graph=True)
+
+
+def test_a_float64_ring_keeps_the_strength_gradient_and_a_double_single_ring_still_gives_optics():
+    k = torch.tensor(1.5, dtype=torch.float64, requires_grad=True)
+    ds = RingMap(fodo().specs, 3e9, device="cpu", n_kicks=4, double_single=True)
+    ring = fodo()  # the gradient equals a central difference of the tune
     tune = lambda v: nl.linear_optics(ring.with_strengths(k1={"QF": v})).Qx  # noqa: E731
     grad = torch.autograd.grad(nl.linear_optics(ring.with_strengths(k1={"QF": k}), create_graph=True).Qx, k)[0]
     h = 1e-6

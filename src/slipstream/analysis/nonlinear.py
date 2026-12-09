@@ -22,13 +22,16 @@ class LinearOptics(NamedTuple):
     alpha_y: torch.Tensor
 
 
+_NO_DS_GRADIENTS = "create_graph needs a ring without double_single, which keeps no strength gradients"
+
+
 def _float64_ring(ring: RingMap, create_graph: bool) -> RingMap:
     """The ring itself, or its float64 reference for a ``double_single`` ring. A ``double_single`` ring holds its strengths as
     Python floats, so ``create_graph=True`` would silently return optics without strength gradients: refuse it."""
     if not ring.double_single:
         return ring
     if create_graph:
-        raise ValueError("create_graph needs a ring without double_single, which keeps no strength gradients")
+        raise ValueError(_NO_DS_GRADIENTS)
     return ring.float64_reference()
 
 
@@ -70,8 +73,8 @@ def closed_orbit(ring: RingMap, delta: float = 0.0, iters: int = 8, create_graph
     """Transverse fixed point ``(x, px, y, py)`` of the one-turn map at fixed
     ``delta`` by Newton iteration (converges to round-off in ~3 steps for
     a stable ring). Returns the full ``(6,)`` state (``tau=0``)."""
-    if create_graph:
-        ring = _float64_ring(ring, create_graph)  # raises for double_single
+    if create_graph and ring.double_single:
+        raise ValueError(_NO_DS_GRADIENTS)
     if not create_graph:
         tol = 1e-13 if ring.dtype == torch.float64 else 1e-6
         co = torch.zeros(6, dtype=ring.dtype, device=ring.device)
