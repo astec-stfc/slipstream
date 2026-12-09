@@ -135,9 +135,17 @@ def test_strong_coupling_is_refused(spec):
         table([spec, *ring()])
 
 
-def test_an_unstable_plane_is_reported_as_such():
-    with pytest.raises(ValueError, match="linearly unstable plane"):
+def test_a_plane_that_is_not_stable_is_reported_as_such():
+    with pytest.raises(ValueError, match="plane is not stable"):
         table([E("Q", "quad", 0.2, k1=-5.0), E("D", "drift", 5.0)])
+
+
+def test_skew_elements_that_cancel_over_one_turn_are_still_refused():
+    """Two opposite thin skew quadrupoles in a row make an identity: the one-turn matrix is uncoupled, the transport between them is not."""
+    pair = [E("SK", "multipole", 0.0, integrated_multipoles=((1, 0.5),), tilt=math.pi / 4),
+            E("SK2", "multipole", 0.0, integrated_multipoles=((1, -0.5),), tilt=math.pi / 4)]
+    with pytest.raises(NotImplementedError, match="couples x and y"):
+        table(pair + ring())
 
 
 def test_a_right_angle_written_to_four_decimals_is_exact_in_a_long_ring():

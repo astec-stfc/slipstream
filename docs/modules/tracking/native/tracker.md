@@ -109,7 +109,8 @@ Real per-element-averaged IBS growth rates
 (`ibs.element_averaged_growth_rates`, fed this tracker's own
 `periodic_twiss_table` -- a real accuracy improvement over the
 single-averaged-point approximation native ring-physics IBS
-integration uses) from the live beam at the reference (`s=0`)
+integration uses; built from the unperturbed lattice, and it raises for one with
+strong x-y coupling, see [`optics`](optics.md)) from the live beam at the reference (`s=0`)
 point. Dispersion is subtracted from the raw `x`/`y` before
 computing emittance -- the growth-rate formulas want the pure
 betatron emittance, and this tracker's real per-element transport
