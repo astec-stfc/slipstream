@@ -8,7 +8,7 @@
 - Fix the elegant import of `RFDF` and `RFTM110`: `PHASE` was 90 degrees out (elegant's `PHASE=0` is the crest, native `phase_rad=0` the zero crossing); rerun imported deflecting-cavity studies, and drop any manual 90 degree correction (#103).
 - Fix `parse_laura_lattice`: cavity wakes were applied once per structure instead of per cell (61 to 90 times too weak on CLARA), a deflecting cavity became an accelerating cavity (a powered one is now refused), and bend gradient, roll and fringe gap and quad roll were dropped; rerun LAURA-imported studies that use any of these. A wake switched off in LAURA is no longer applied. `Injector.from_laura` refuses a powered deflecting cavity too. Fix a `KeyError` in the LAURA importers for sections such as CLARA `S07` (#100, #101).
 - `parse_laura_lattice` now marks CSR bends from LAURA's `simulation.csr_enable` (on by default), or from `csr_bends=[names]`; runs with `LinacTracker(csr=True)` now include CSR (#39, #101).
-- Fix `apply_errors` and `resolve_rf_errors`: `PHASE`, `VOLT` and `FREQ` errors on a deflecting cavity (`tdc`) were dropped, and `NativeTracker(rf="lumped")` added them to the ring RF instead; a deflector jitter study now shows its effect and the ring cavity no longer takes it (#107).
+- Fix `apply_errors` and `resolve_rf_errors`: `PHASE`, `VOLT` and `FREQ` errors on a deflecting cavity (`tdc`) were dropped, and `NativeTracker(rf="lumped")` added them to the ring RF instead; a deflector jitter study now shows its effect and the ring cavity no longer takes it (#107, #111).
 
 - Add `analysis.nonlinear.linear_map`: linearize a turn or a section once and reuse the 6x6 map for small-amplitude work; opt-in, existing results do not change (#46, #96).
 
