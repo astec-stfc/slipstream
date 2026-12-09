@@ -138,7 +138,7 @@ class FieldMap2D(GridFieldMap):
                  frequency_hz=0.0, phase_rad=0.0, z_offset=0.0, device=None, dtype=None):
         given = {k: v for k, v in dict(Er=Er, Ez=Ez, Br=Br, Bphi=Bphi, Bz=Bz).items() if v is not None}
         if not frequency_hz and (Er is not None or Ez is not None or Bphi is not None):
-            raise NotImplementedError("field map: a static map holds Br and Bz only")
+            raise NotImplementedError("field map: a static map holds Br and Bz only (an RF map needs frequency_hz)")
         (z_nodes, r_nodes), f = _grid({"z": z, "r": r}, given)
         if r_nodes[0] != 0.0:
             raise ValueError("field map: r must start on the axis, r = 0")
@@ -172,7 +172,7 @@ class FieldMap3D(GridFieldMap):
         given = {k: np.asarray(v) for k, v in zip(names, (Ex, Ey, Ez, Bx, By, Bz)) if v is not None}
         phasor = any(np.iscomplexobj(v) for v in given.values())
         if not frequency_hz and (phasor or Ex is not None or Ey is not None or Ez is not None):
-            raise NotImplementedError("field map: a static map holds Bx, By and Bz only")
+            raise NotImplementedError("field map: a static map holds Bx, By and Bz only (an RF map needs frequency_hz)")
         parts = {k + p: {"Re": np.real, "Im": np.imag}[p](v) for k, v in given.items() for p in (("Re", "Im") if phasor else ("Re",))}
         (x_nodes, y_nodes, z_nodes), grids = _grid({"x": x, "y": y, "z": z}, parts)
         shape = (len(x_nodes), len(y_nodes), len(z_nodes))

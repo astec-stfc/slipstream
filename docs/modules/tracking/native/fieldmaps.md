@@ -21,7 +21,7 @@ modes of cavities with any phase between E and B.
 - An RF map whose on-axis `B` does not match its `E` is refused: that catches `H` in A/m, the other sign convention and a separately
   normalised `B`. For a 2D map `curl B = -(omega / c^2) E` must hold within 10 % of the peak. For a 3D map the same equation (for a
   phasor, `curl B = i (omega / c^2) E`, all three components) must hold as a fit along the axis, with a gain of 1 within 10 %: a field
-  solver's own local error (15 % on a 1 mm mesh of the CLARA TDC) cancels in the fit, a wrong sign, unit or phase does not. The check
+  solver's own local error (15 % on a 1 mm mesh of the CLARA TDC) cancels in the fit, a wrong sign or unit, or a phase error of more than about 6 degrees, does not. The check
   uses the `frequency_hz` given, so a frequency that is wrong by more than 10 % is refused too.
 - **The field is zero outside the grid**, radially and longitudinally. Make the map cover the beam, or put an aperture inside it.
 - A map that stops where its field has not decayed has a step there. A particle that reaches the step within rounding of a time step can
@@ -29,8 +29,8 @@ modes of cavities with any phase between E and B.
   non-zero value does the same.
 - Static electric maps, travelling-wave grid maps and maps with a non-uniform grid are refused.
 - A map must have a field on its axis to scale from (at least 1 % of its largest value): `Ez` or `Bz` for 2D maps and static maps,
-  the largest component of `E` for a 3D RF map. A deflecting map has no crest, so `auto_phase` leaves its `crest_deg` at 0 and
-  `phase_deg` is the phase of the phasor.
+  the largest component of `E` for a 3D RF map. A map whose largest on-axis component of `E` is not `Ez` is a deflecting map: it has no crest, so
+  `auto_phase` takes `crest_deg` as set (0 if not) and ignores any `Ez` the map also has, and `phase_deg` is the phase of the phasor.
 - A 2D map starts at `r = 0`. A 3D map has either a node on the line `x = y = 0` or the axis midway between two nodes (an even number of
   nodes, as CST writes a symmetric mesh); the axis is not on the edge of the grid.
 - Solenoid maps take the `Solenoid` offsets and rotations. Cavity maps cannot be placed.

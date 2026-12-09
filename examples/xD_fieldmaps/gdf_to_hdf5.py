@@ -59,8 +59,7 @@ if args.kind == "rf3d":
     if args.cell_centres:
         step, nx, ny = args.cell_centres, len(np.unique(e["x"])), len(np.unique(e["y"]))
         per_line = len(e["z"]) // (nx * ny)
-        z_lines = e["z"].reshape(-1, per_line)
-        if len(e["z"]) != nx * ny * per_line or (np.diff(z_lines, axis=1) < 0).any() or (np.ptp(e["x"].reshape(-1, per_line), axis=1)).any():
+        if len(e["z"]) != nx * ny * per_line or (np.diff(e["z"].reshape(-1, per_line), axis=1) < 0).any()                 or (np.ptp(e["x"].reshape(-1, per_line), axis=1)).any():
             parser.error("--cell-centres needs the points in x, y, z order with z changing fastest, upwards")
         rebuilt = {"x": (np.round(e["x"] / step - 0.5) + 0.5) * step, "y": (np.round(e["y"] / step - 0.5) + 0.5) * step,
                    "z": np.tile((np.arange(per_line) + 0.5) * step, nx * ny)}

@@ -407,6 +407,32 @@ def test_a_complex_map_is_a_phase_rotation_of_a_real_one():
             torch.testing.assert_close(ca, cb, atol=1e-9 * PILL_E0, rtol=0.0)
 
 
+def test_a_complex_gun_map_autophases_to_the_crest_of_its_real_twin_rotated_by_its_phase(tmp_path):
+    axis, z_axis = np.linspace(-0.016, 0.016, 33), np.linspace(0.0, PILL_L, 51)
+    x, y, z = (a.ravel() for a in np.meshgrid(axis, axis, z_axis, indexing="ij"))
+    r = np.hypot(x, y)
+    safe, k, zero = np.where(r > 0, r, 1.0), PILL_OMEGA / C_LIGHT, np.zeros_like(x)
+    b = PILL_E0 / C_LIGHT * j1(k * r)
+    real = dict(Ex=zero, Ey=zero, Ez=PILL_E0 * j0(k * r), Bx=b * y / safe, By=-b * x / safe, Bz=zero)
+    psi = 0.7  # E and B both turned by exp(i psi): the field at phase phi is the real map's at phi + psi
+    cplx = {f"{c}{part}": f(v * np.exp(1j * psi) * (-1j if c[0] == "B" else 1.0))
+            for c, v in real.items() for part, f in (("Re", np.real), ("Im", np.imag))}
+    rows = np.zeros((2, 10))
+    rows[:, 7], rows[:, 8], rows[:, 9] = -1e-6, 1, -1
+    np.savetxt(tmp_path / "beam.astra", rows)
+
+    def crest(name, data):
+        path = write_map(tmp_path / f"{name}.hdf5", "3DElectroDynamic", dict(x=x, y=y, z=z, **data))
+        m = Injector("beam.astra", PILL_L, base_dir=tmp_path,
+                     cavities=[Cavity(path, 0.0, PILL_E0, PILL_OMEGA / (2 * math.pi))])
+        gains = m.auto_phase(verbose=False)
+        return m.cavities[0].crest_deg, gains[0]
+
+    (crest_real, gain_real), (crest_cplx, gain_cplx) = crest("real", real), crest("cplx", cplx)
+    assert gain_real > 0.05 and gain_cplx == pytest.approx(gain_real, rel=1e-3)  # read off the 0.2 degree grid
+    assert abs((crest_cplx - crest_real + math.degrees(psi) + 180.0) % 360.0 - 180.0) < 0.3  # the scan's 0.2 degree grid
+
+
 @pytest.mark.parametrize("x_nodes", [[-0.01, 0.0, 0.01], [-0.015, -0.005, 0.005, 0.015]])
 def test_travelling_plane_wave_map_follows_the_exact_equations_of_motion(tmp_path, x_nodes):
     path = write_map(tmp_path / "wave.hdf5", "3DElectroDynamic", plane_wave_points(x_nodes, x_nodes, PW_Z))

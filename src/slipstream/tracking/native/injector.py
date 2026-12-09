@@ -576,10 +576,11 @@ class Injector:
             f = self._cavity_field(c)
             t_start = time.time()
             if getattr(f, "component", "Ez") != "Ez":  # a deflecting map: no energy gain to maximise
-                c.crest_deg, f.phase_rad = 0.0, math.radians(c.phase_deg)  # its own phase is the reference
+                c.crest_deg = 0.0 if c.crest_deg is None else c.crest_deg  # the map's own phase unless set
+                f.phase_rad = math.radians(c.crest_deg + c.phase_deg)
                 fields.append(f)
                 if verbose:
-                    print(f"auto-phase cavity {i + 1} ({Path(c.file).name}): deflecting map, crest = its own phase 0")
+                    print(f"auto-phase cavity {i + 1} ({Path(c.file).name}): deflecting map, no crest to find")
                 continue
             z_in, z_out = _field_span(f)  # by the field's own type, not the file name
 
