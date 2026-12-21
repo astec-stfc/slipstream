@@ -398,7 +398,7 @@ class NativeTracker:
         self._step = torch.compile(_step, mode=compile_mode) if compile else _step
         self._ramp_overrides: dict[str, torch.Tensor] | None = None
 
-        self._rf_error_delta = resolve_rf_errors(errors) if errors else {"phi_s": 0.0, "Vrf_V": 0.0, "omega_rf": 0.0}
+        self._rf_error_delta = resolve_rf_errors(errors, specs) if errors else {"phi_s": 0.0, "Vrf_V": 0.0, "omega_rf": 0.0}
         self._fiducial_t_ref_s = fiducial.t_ref_s if fiducial is not None else 0.0
         self._has_rf_overrides = bool(errors) or fiducial is not None
         if self._has_rf_overrides:
