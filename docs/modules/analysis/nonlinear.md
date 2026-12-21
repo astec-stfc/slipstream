@@ -24,6 +24,10 @@ orbit with zero momentum offset, like elegant's `find_aperture`/
 Newton fixed point of the one-turn map, differentiable in any
 tensor strength `ring` carries (`create_graph=True`).
 
+`create_graph=True` raises `ValueError` for a `double_single` ring in `closed_orbit`, `linear_optics`, `coupled_optics`,
+`chromaticity` and `linear_map` (and so in the LOCO and optimisation code that calls them): such a ring holds its strengths as Python floats and keeps no strength gradients, so the
+gradient would otherwise be silently missing. Use a float64 ring for gradients (#97).
+
 Without `create_graph`, residual turns here and in `closed_orbit` use the
 packed Warp kernel when the map has one. On CUDA the eager PyTorch turn is
 launch-bound: `closed_orbit` on the MLS example took 0.8 ms, against

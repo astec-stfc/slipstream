@@ -11,6 +11,7 @@
 - Fix `apply_errors` and `resolve_rf_errors`: `PHASE`, `VOLT` and `FREQ` errors on a deflecting cavity (`tdc`) were dropped, and `NativeTracker(rf="lumped")` added them to the ring RF instead; a deflector jitter study now shows its effect and the ring cavity no longer takes it (#107, #111).
 
 - Add `analysis.nonlinear.linear_map`: linearize a turn or a section once and reuse the 6x6 map for small-amplitude work; opt-in, existing results do not change (#46, #96).
+- Fix `linear_optics`, `coupled_optics`, `chromaticity` and `closed_orbit` on a `double_single` ring: `create_graph=True` silently returned results with no gradient in the tensor strengths; it now raises `ValueError`, as `linear_map` does (#97, #112).
 
 ## 1.3.0
 
